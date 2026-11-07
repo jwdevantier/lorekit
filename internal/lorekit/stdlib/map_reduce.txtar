@@ -1,0 +1,7 @@
+-- input1 --
+local m = {a = 1, b = 2, c = 3}
+local sum = map.reduce(m, function(acc, v) return acc + v end, 0)
+print(sum)
+
+-- expected1 --
+6

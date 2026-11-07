@@ -1,0 +1,11 @@
+-- input1 --
+print("[" .. str.rstrip("hello  ") .. "]")
+
+-- expected1 --
+[hello]
+
+-- input2 --
+print("[" .. str.rstrip("  hello") .. "]")
+
+-- expected2 --
+[  hello]

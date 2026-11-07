@@ -1,0 +1,10 @@
+-- input1 --
+local t = time.parse("2006-01-02", "2026-02-25")
+print(t:year())
+print(t:month())
+print(t:day())
+
+-- expected1 --
+2026
+2
+25

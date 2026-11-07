@@ -1,0 +1,11 @@
+-- input1 --
+print(tostring(path.exists("/tmp")))
+
+-- expected1 --
+true
+
+-- input2 --
+print(tostring(path.exists("/nonexistent_path_12345")))
+
+-- expected2 --
+false

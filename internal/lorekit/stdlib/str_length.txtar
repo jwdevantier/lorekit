@@ -1,0 +1,11 @@
+-- input1 --
+print(str.length("hello"))
+
+-- expected1 --
+5
+
+-- input2 --
+print(str.length(""))
+
+-- expected2 --
+0

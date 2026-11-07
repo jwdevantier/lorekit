@@ -1,0 +1,160 @@
+-- input1 --
+print(json.encode({}))
+print(json.encode({empty = {}, list = {{}, {nested = true}}}))
+local array = json.decode("[]")
+local object = json.decode("{}")
+print(type(array), json.encode(array))
+print(type(object), json.encode(object))
+print(json.encode(nil))
+
+-- expected1 --
+{}
+{"empty":{},"list":[{},{"nested":true}]}
+table	{}
+table	{}
+null
+
+-- input2 --
+local object = json.decode('{"keep":1,"drop":null}')
+print(object.keep, tostring(object.drop))
+local array = json.decode('[1,null,3]')
+print(array[1], tostring(array[2]), array[3])
+print(tostring(json.decode("null")))
+local value, message = json.encode(array)
+print(tostring(value), tostring(message:find("sparse", 1, true) ~= nil))
+
+-- expected2 --
+1	nil
+1	nil	3
+nil
+nil	true
+
+-- input3 --
+local function failure(value, message)
+    print(tostring(value), type(message), tostring(#message > 0))
+end
+failure(json.decode(""))
+failure(json.decode("{"))
+failure(json.decode("[1,]"))
+failure(json.decode("{} {}"))
+failure(json.decode("true false"))
+local value, message = json.decode(" \n true \t")
+print(tostring(value), tostring(message))
+
+-- expected3 --
+nil	string	true
+nil	string	true
+nil	string	true
+nil	string	true
+nil	string	true
+true	nil
+
+-- input4 --
+local encoded = json.encode({greeting = "héllo 🌍", text = "世界"})
+print(encoded)
+local decoded = json.decode(encoded)
+print(decoded.greeting)
+print(decoded.text)
+print(json.encode("κόσμε"))
+
+-- expected4 --
+{"greeting":"héllo 🌍","text":"世界"}
+héllo 🌍
+世界
+"κόσμε"
+
+-- input5 --
+local function failure(value, message)
+    print(tostring(value), type(message), tostring(#message > 0))
+end
+failure(json.encode(function() end))
+failure(json.encode(coroutine.create(function() end)))
+failure(json.encode(io.stdout))
+failure(json.encode(0 / 0))
+failure(json.encode(1 / 0))
+
+-- expected5 --
+nil	string	true
+nil	string	true
+nil	string	true
+nil	string	true
+nil	string	true
+
+-- input6 --
+local function failure(value, message)
+    print(tostring(value), type(message), tostring(#message > 0))
+end
+local cyclic = {}
+cyclic.self = cyclic
+failure(json.encode(cyclic))
+local first = {}
+local second = {parent = first}
+first.child = second
+failure(json.encode(first))
+local shared = {x = 1}
+print(json.encode({left = shared, right = shared}))
+
+-- expected6 --
+nil	string	true
+nil	string	true
+{"left":{"x":1},"right":{"x":1}}
+
+-- input7 --
+local function failure(value, message)
+    print(tostring(value), type(message), tostring(#message > 0))
+end
+failure(json.encode({[1] = "a", [3] = "c"}))
+failure(json.encode({[2] = "b"}))
+failure(json.encode({[0] = "zero", [1] = "one"}))
+failure(json.encode({[1] = "a", name = "b"}))
+failure(json.encode({[true] = "x"}))
+failure(json.encode({[1.5] = "x"}))
+failure(json.encode({outer = {[1] = "x", [3] = "z"}}))
+
+-- expected7 --
+nil	string	true
+nil	string	true
+nil	string	true
+nil	string	true
+nil	string	true
+nil	string	true
+nil	string	true
+
+-- input8 --
+local function failure(value, message)
+    print(tostring(value), type(message), tostring(#message > 0))
+end
+print(json.decode("9223372036854775807"))
+print(json.decode("-9223372036854775808"))
+print(json.decode("1.25"))
+print(json.decode("1e3"))
+failure(json.decode("9223372036854775808"))
+failure(json.decode("-9223372036854775809"))
+failure(json.decode("1e309"))
+print(json.encode(9223372036854775807))
+print(json.encode(1.25))
+
+-- expected8 --
+9223372036854775807
+-9223372036854775808
+1.25
+1000.0
+nil	string	true
+nil	string	true
+nil	string	true
+9223372036854775807
+1.25
+
+-- input9 --
+local function failure(value, message)
+    print(tostring(value), type(message), tostring(#message > 0))
+end
+failure(json.decode({}))
+local result = json.decode('{"a":[true,false,"x",2.5]}')
+print(tostring(result.a[1]), tostring(result.a[2]), result.a[3], result.a[4])
+print(json.encode(result))
+
+-- expected9 --
+nil	string	true
+true	false	x	2.5
+{"a":[true,false,"x",2.5]}

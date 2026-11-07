@@ -1,0 +1,13 @@
+-- input1 --
+local m = {a = 1, b = 2, c = 3}
+print(tostring(map.any(m, function(k, v) return v == 2 end)))
+
+-- expected1 --
+true
+
+-- input2 --
+local m = {a = 1, b = 2, c = 3}
+print(tostring(map.any(m, function(k, v) return v == 5 end)))
+
+-- expected2 --
+false

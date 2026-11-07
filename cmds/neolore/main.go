@@ -1,0 +1,137 @@
+// neolore is a Lua-configured, Neovim-inspired mail TUI.
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+
+	tea "charm.land/bubbletea/v2"
+
+	"lorebird.dev/lorekit/internal/lorekit"
+	"lorebird.dev/lorekit/internal/neolore"
+)
+
+func main() {
+	args := os.Args[1:]
+	if len(args) == 1 && (args[0] == "-h" || args[0] == "--help") {
+		usage(os.Stdout)
+		return
+	}
+	if len(args) > 0 && args[0] == "fetch" {
+		runFetch(args[1:])
+		return
+	}
+	if len(args) == 1 && args[0] == "init" {
+		path, created, err := neolore.InitConfig()
+		if err != nil {
+			fatal(err)
+		}
+		if created {
+			fmt.Println("created", path)
+		} else {
+			fmt.Println("kept existing", path)
+		}
+		return
+	}
+	if len(args) != 0 {
+		usage(os.Stderr)
+		os.Exit(2)
+	}
+	config, err := neolore.LoadConfig()
+	if err != nil {
+		fatal(err)
+	}
+	defer config.Close()
+	program := tea.NewProgram(neolore.NewModel(config))
+	if _, err := program.Run(); err != nil {
+		fatal(err)
+	}
+}
+
+func usage(w io.Writer) {
+	fmt.Fprint(w, `neolore — Lua-configured mail TUI
+
+usage:
+  neolore         start the TUI (requires an existing config)
+  neolore init    create <platform config>/neolore/init.lua
+  neolore fetch --profile LABEL
+                run the profile's on_fetch hook and index new mail
+
+configuration:
+  Uses os.UserConfigDir, normally ~/.config/neolore/init.lua on Linux.
+  init never overwrites an existing file.
+
+keys:
+  space    leader/menu          space s  sort menu
+  space r  reply menu           space f  forward
+  F        fetch + index        R        reload view
+  ctrl+b   toggle sidebar       tab      switch pane
+  j/k      move                 enter    open/read
+  gg/G     first/last           h/l      collapse/expand
+  R        reload               e        edit draft
+  ?        help                 q        quit
+
+message reader:
+  esc/q    close                j/k      scroll
+  ctrl+d/u half-page            pgdn/up  page
+  gg/G     top/bottom
+
+live search:
+  /        open search          esc/enter close and retain filter
+  ctrl+u   clear filter         ctrl+h   syntax help
+
+sort menu:
+  l        latest reply         f        first/root message
+  r        reverse current order
+
+reply menu:
+  a        reply all            s        directly to sender
+
+draft menu (Drafts with a draft selected):
+  s        send                 e        edit
+  q        save as draft        d        discard message
+
+Set leader in init.lua to change the menu accelerator (default space).
+
+theme:
+  Optional semantic style groups in init.lua; subtle dark theme with orange accents by default.
+`)
+}
+
+func runFetch(args []string) {
+	flags := flag.NewFlagSet("neolore fetch", flag.ExitOnError)
+	label := flags.String("profile", "", "profile to fetch (required)")
+	_ = flags.Parse(args)
+	if *label == "" || flags.NArg() != 0 {
+		fmt.Fprintln(os.Stderr, "usage: neolore fetch --profile LABEL")
+		os.Exit(2)
+	}
+	config, err := neolore.LoadConfig()
+	if err != nil {
+		fatal(err)
+	}
+	defer config.Close()
+	profile, ok := config.Profiles[*label]
+	if !ok {
+		fatal(fmt.Errorf("unknown profile %q", *label))
+	}
+	lastPhase := ""
+	indexed, err := config.Runtime.FetchAndIndex(context.Background(), *label, profile.Maildir, func(progress lorekit.Progress) {
+		if progress.Note != lastPhase {
+			lastPhase = progress.Note
+			fmt.Fprintln(os.Stderr, "fetch:", lastPhase)
+		}
+	})
+	if err != nil {
+		fatal(err)
+	}
+	fmt.Printf("%s: indexed %d new messages\n", *label, indexed)
+}
+
+func fatal(err error) {
+	fmt.Fprintln(os.Stderr, "neolore:", err)
+	os.Exit(1)
+}

@@ -1,0 +1,15 @@
+-- input1 --
+local t = {3, 1, 2}
+arr.sort(t)
+print(t[1], t[2], t[3])
+
+-- expected1 --
+1	2	3
+
+-- input2 --
+local t = {3, 1, 2}
+arr.sort(t, function(a, b) return a > b end)
+print(t[1], t[2], t[3])
+
+-- expected2 --
+3	2	1

@@ -1,0 +1,90 @@
+-- input1 --
+local empty = {}
+print(tostring(arr.first(empty, function() return true end)))
+print(tostring(arr.any(empty, function() return true end)))
+print(tostring(arr.all(empty, function() return false end)))
+print(#arr.map(empty, function(v) return v end))
+print(#arr.filter(empty, function() return true end))
+print(arr.reduce(empty, function() error("callback called") end, "initial"))
+local reversed = arr.reverse(empty)
+local sorted = arr.sort(empty)
+print(tostring(reversed == empty), tostring(sorted == empty), #empty)
+
+-- expected1 --
+nil
+false
+true
+0
+0
+initial
+true	true	0
+
+-- input2 --
+local visits = {}
+local function visit(v)
+    table.insert(visits, v)
+    return v == 2
+end
+print(arr.first({1, 2, 3}, visit))
+print(table.concat(visits, ","))
+visits = {}
+print(tostring(arr.any({1, 2, 3}, visit)))
+print(table.concat(visits, ","))
+visits = {}
+print(tostring(arr.all({1, 2, 3}, function(v)
+    table.insert(visits, v)
+    return v < 2
+end)))
+print(table.concat(visits, ","))
+
+-- expected2 --
+2
+1,2
+true
+1,2
+false
+1,2
+
+-- input3 --
+local original = {3, 1, 2}
+local mapped = arr.map(original, function(v) return v * 2 end)
+local filtered = arr.filter(original, function(v) return v > 1 end)
+print(tostring(mapped ~= original), tostring(filtered ~= original))
+print(table.concat(original, ","))
+local sorted = arr.sort(original)
+print(tostring(sorted == original), table.concat(original, ","))
+local reversed = arr.reverse(original)
+print(tostring(reversed == original), table.concat(original, ","))
+
+-- expected3 --
+true	true
+3,1,2
+true	1,2,3
+true	3,2,1
+
+-- input4 --
+local ok, message = pcall(arr.reduce, {1}, function()
+    error("callback failed")
+end, 0)
+print(tostring(ok), tostring(string.find(message, "callback failed", 1, true) ~= nil))
+
+-- expected4 --
+false	true
+
+-- input5 --
+local mapArgs = {}
+arr.map({10, 20}, function(...)
+    table.insert(mapArgs, select("#", ...))
+    return ...
+end)
+print(mapArgs[1], mapArgs[2])
+local reduceArgs
+arr.reduce({30}, function(...)
+    reduceArgs = select("#", ...)
+    return ...
+end, 0)
+print(reduceArgs)
+
+-- expected5 --
+1	1
+2

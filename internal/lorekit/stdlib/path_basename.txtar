@@ -1,0 +1,11 @@
+-- input1 --
+print(path.basename("/foo/bar/baz.txt"))
+
+-- expected1 --
+baz.txt
+
+-- input2 --
+print(path.basename("/foo/bar/"))
+
+-- expected2 --
+bar

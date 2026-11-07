@@ -1,0 +1,45 @@
+-- input1 --
+local re = regex.compile("(\\d+)-(\\d+)-(\\d+)")
+local m = re:match("2026-02-25")
+print(m[0])
+print(m[1])
+print(m[2])
+print(m[3])
+
+-- expected1 --
+2026-02-25
+2026
+02
+25
+
+-- input2 --
+local re, err = regex.compile("invalid[")
+if re == nil then
+    print("compile failed: " .. err)
+else
+    local m = re:match("test")
+end
+
+-- expected2 --
+compile failed: error parsing regexp: missing closing ]: `[`
+
+-- input3 --
+local re = regex.compile("(?P<year>\\d+)-(?P<month>\\d+)-(?P<day>\\d+)")
+local m = re:match("2026-02-25")
+print(m.year)
+print(m.month)
+print(m.day)
+
+-- expected3 --
+2026
+02
+25
+
+-- input4 --
+local re = regex.compile("\\d+-\\d+-\\d+")
+if re:test("2026-02-25") then print("yes") else print("no") end
+if re:test("hello world") then print("yes") else print("no") end
+
+-- expected4 --
+yes
+no

@@ -1,0 +1,137 @@
+-- input1 --
+local re = regex.compile("\\d+")
+print(tostring(re:match("no digits")))
+print(tostring(re:test("no digits")))
+print(re:match("a12b")[0])
+
+-- expected1 --
+nil
+false
+12
+
+-- input2 --
+local function failure(value, message)
+    print(tostring(value), type(message), tostring(#message > 0))
+end
+failure(regex.compile("("))
+failure(regex.compile("(?P<>)"))
+failure(regex.compile(nil))
+failure(regex.compile(true))
+failure(regex.compile({}))
+
+-- expected2 --
+nil	string	true
+nil	string	true
+nil	string	true
+nil	string	true
+nil	string	true
+
+-- input3 --
+local re = regex.compile("(a*)")
+local m = re:match("bbb")
+print("[" .. m[0] .. "]", "[" .. m[1] .. "]")
+local named = regex.compile("(?P<word>a*)"):match("bbb")
+print("[" .. named[0] .. "]", tostring(named.word))
+local empty = regex.compile(""):match("abc")
+print("[" .. empty[0] .. "]")
+
+-- expected3 --
+[]	[]
+[]	nil
+[]
+
+-- input4 --
+local char = regex.compile("(?P<char>.)"):match("🙂")
+print(char[0], char.char)
+local letters = regex.compile("\\p{L}+")
+print(tostring(letters:test("世界")))
+print(letters:match("123 世界")[0])
+
+-- expected4 --
+🙂	🙂
+true
+世界
+
+-- input5 --
+local re = regex.compile("\\d+")
+print(tostring(re:test(nil)))
+print(tostring(re:test(true)))
+print(tostring(re:test({})))
+print(tostring(re:match(nil)))
+print(tostring(re:match(true)))
+print(tostring(re:match({})))
+print(tostring(re:test(123)))
+print(re:match(123)[0])
+
+-- expected5 --
+false
+false
+false
+nil
+nil
+nil
+true
+123
+
+-- input6 --
+local re = regex.compile("(?P<year>\\d+)-(\\d+)-(?P<day>\\d+)")
+local m = re:match("2026-02-25")
+print(m[0], m[1], m[2], m[3])
+print(m.year, m.day)
+print(tostring(m.month))
+
+-- expected6 --
+2026-02-25	2026	02	25
+2026	25
+nil
+
+-- input7 --
+local re = regex.compile("a")
+local test = re.test
+print(tostring(test()))
+print(tostring(test({}, "a")))
+print(tostring(test(io.stdout, "a")))
+local match = re.match
+print(tostring(match()))
+print(tostring(match({}, "a")))
+print(tostring(match(io.stdout, "a")))
+print(tostring(pcall(function() return re:missing("a") end)))
+
+-- expected7 --
+nil
+nil
+nil
+nil
+nil
+nil
+false
+
+-- input8 --
+local re = regex.compile("(a+)")
+print(getmetatable(re))
+print(tostring(re._regex == nil))
+print(tostring(pcall(function() re._regex = {} end)))
+print(tostring(pcall(function() re.test = function() return false end end)))
+print(tostring(re:test("caa")))
+print(re:match("caa")[0], re:match("caa")[1])
+
+-- expected8 --
+regex
+true
+false
+false
+true
+aa	aa
+
+-- input9 --
+print(string.match("abc123", "%d+"))
+print(string.gsub("a1b2", "%d", "x"))
+local re = regex.compile("[a-z]+")
+print(re:match("123abc")[0])
+print(tostring(re:test("123")))
+
+-- expected9 --
+123
+axbx	2
+abc
+false

@@ -1,0 +1,15 @@
+-- input1 --
+local t = {1, 2, 3, 4}
+local sum = arr.reduce(t, function(acc, x) return acc + x end, 0)
+print(sum)
+
+-- expected1 --
+10
+
+-- input2 --
+local t = {"a", "b", "c"}
+local result = arr.reduce(t, function(acc, x) return acc .. x end, "")
+print(result)
+
+-- expected2 --
+abc

@@ -1,0 +1,108 @@
+-- input1 --
+print(str.length("héllo 🌍"))
+print(str.length("世界"))
+print(str.lower("HÉLLO ÄÖÜ"))
+print(str.upper("héllo 世界"))
+print(str.length(""))
+
+-- expected1 --
+7
+2
+héllo äöü
+HÉLLO 世界
+0
+
+-- input2 --
+print(str.slice("aé🙂z", 2, 3))
+print(str.slice("aé🙂z", -2))
+print(str.slice("héllo🌍", -3, -2))
+print("[" .. str.slice("é", 1, 99) .. "]")
+print("[" .. str.slice("🌍", 2) .. "]")
+
+-- expected2 --
+é🙂
+🙂z
+lo
+[é]
+[]
+
+-- input3 --
+print(tostring(str.contains("", "")))
+print(tostring(str.starts_with("", "")))
+print(tostring(str.ends_with("", "")))
+local parts = str.split("", ",")
+print(#parts, "[" .. parts[1] .. "]")
+print("[" .. str.join({"", ""}, "-") .. "]")
+print("[" .. str.strip(" \t\n") .. "]")
+print("[" .. str.slice("", 1) .. "]")
+
+-- expected3 --
+true
+true
+true
+1	[]
+[-]
+[]
+[]
+
+-- input4 --
+print(str.replace("a.b a.b", ".", "X"))
+print(str.replace("[a] .*", ".*", "x"))
+print(str.replace("aaa", "a", "b", 0))
+print(str.replace("aaa", "a", "b", 2))
+print(str.replace("aaa", "a", "b", -1))
+print(str.replace("é🙂", "", "-"))
+
+-- expected4 --
+aXb aXb
+[a] x
+aaa
+bba
+bbb
+-é-🙂-
+
+-- input5 --
+print(str.replace("aaaa", "a", "b"))
+print(str.replace("aaaa", "a", "b", 1))
+print(str.replace("aaaa", "a", "b", -1))
+print(str.replace("aaaa", "a", "b", -2))
+
+-- expected5 --
+bbbb
+baaa
+bbbb
+bbbb
+
+-- input6 --
+print(str.slice("hello", -5, -5))
+print(str.slice("hello", -99, 2))
+print("[" .. str.slice("hello", 4, 2) .. "]")
+print("[" .. str.slice("hello", 0, 1) .. "]")
+print(str.slice("hello", 2, -2))
+
+-- expected6 --
+h
+he
+[]
+[h]
+ell
+
+-- input7 --
+local function failure(value, message)
+    print(tostring(value), type(message), tostring(#message > 0))
+end
+failure(str.length(nil))
+failure(str.contains("x", {}))
+failure(str.slice("abc", "bad"))
+failure(str.replace("abc", "a", "b", {}))
+local value, message = str.join("bad", ",")
+print(tostring(value), message)
+failure(str.join({"good", false}, ","))
+
+-- expected7 --
+nil	string	true
+nil	string	true
+nil	string	true
+nil	string	true
+nil	str.join: expected table as first argument
+nil	string	true

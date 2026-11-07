@@ -1,0 +1,11 @@
+-- input1 --
+print(str.upper("hello"))
+
+-- expected1 --
+HELLO
+
+-- input2 --
+print(str.upper("HeLLo WoRLD"))
+
+-- expected2 --
+HELLO WORLD

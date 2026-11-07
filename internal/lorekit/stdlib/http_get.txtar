@@ -1,0 +1,8 @@
+-- input1 --
+local resp = http.get("http://localhost:18080/get")
+print(resp.status)
+print(resp.body)
+
+-- expected1 --
+200
+hello world

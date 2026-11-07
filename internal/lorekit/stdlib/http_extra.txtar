@@ -1,0 +1,222 @@
+-- input1 --
+local resp = http.put("http://localhost:18080/put", {
+    body = "test body"
+})
+print(resp.status)
+print(resp.body)
+
+-- expected1 --
+200
+received: test body
+
+-- input2 --
+local resp = http.get("http://localhost:18080/echo?existing=one", {
+    query = {q = "hello world", n = 2, symbol = "a&b"}
+})
+print(resp.status)
+print(resp.body)
+
+-- expected2 --
+200
+GET /echo?existing=one&n=2&q=hello+world&symbol=a%26b
+
+-- input3 --
+local resp = http.post("http://localhost:18080/request", {
+    headers = {["X-Test"] = "hello", ["X-Number"] = 42},
+    body = "payload"
+})
+print(resp.status)
+print(resp.body)
+
+-- expected3 --
+200
+POST
+X-Test=hello
+X-Number=42
+body=payload
+
+-- input4 --
+local resp = http.get("http://localhost:18080/headers")
+print(resp.status)
+print(resp.headers["X-Multi"])
+print(resp.body)
+
+-- expected4 --
+200
+first
+headers
+
+-- input5 --
+local resp, err = http.get("http://localhost:18080/status")
+print(resp.status, tostring(err))
+print(resp.headers["X-Reason"])
+print(resp.body)
+
+-- expected5 --
+418	nil
+teapot
+short and stout
+
+-- input6 --
+local function failure(value, message)
+    print(tostring(value), type(message))
+end
+failure(http.get("://bad"))
+failure(http.get("not a URL"))
+failure(http.get(nil))
+failure(http.get(123))
+failure(http.get("http://localhost:18080/get", false))
+failure(http.get("http://localhost:18080/get", {query = "bad"}))
+failure(http.get("http://localhost:18080/get", {headers = "bad"}))
+failure(http.get("http://localhost:18080/get", {query = {good = true}}))
+failure(http.post("http://localhost:18080/post", {body = 42}))
+
+-- expected6 --
+nil	string
+nil	string
+nil	string
+nil	string
+nil	string
+nil	string
+nil	string
+nil	string
+nil	string
+
+-- input7 --
+local client, err = http.client()
+print(type(client), tostring(err))
+print(client:get("http://localhost:18080/get").body)
+print(client:delete("http://localhost:18080/delete").body)
+print(client:put("http://localhost:18080/put", {body = "p"}).body)
+print(client:post("http://localhost:18080/post", {body = "q"}).body)
+print(getmetatable(client))
+print(tostring(client._client == nil))
+print(tostring(pcall(function() client._client = {} end)))
+print(client:get("http://localhost:18080/get").status)
+
+-- expected7 --
+userdata	nil
+hello world
+deleted
+received: p
+received: q
+http.client
+true
+false
+200
+
+-- input8 --
+local client = http.client({timeout = 2, max_response_size = 5})
+local resp = client:get("http://localhost:18080/body?size=5")
+print(resp.status, #resp.body)
+local too_large, err = client:get("http://localhost:18080/body?size=6")
+print(tostring(too_large), err)
+
+-- expected8 --
+200	5
+nil	http: response body exceeds 5 bytes
+
+-- input9 --
+local invalid = {
+    false,
+    "options",
+    1,
+    {timeout = 0},
+    {timeout = -1},
+    {timeout = 0 / 0},
+    {timeout = math.huge},
+    {timeout = "1"},
+    {timeout = true},
+    {timeout = {}},
+    {timeout = 1e20},
+    {timeout = 1e-20},
+    {max_response_size = 0},
+    {max_response_size = -1},
+    {max_response_size = 1.5},
+    {max_response_size = 0 / 0},
+    {max_response_size = math.huge},
+    {max_response_size = "8"},
+    {max_response_size = true},
+    {max_response_size = {}},
+    {max_response_size = math.maxinteger},
+}
+for _, opts in ipairs(invalid) do
+    local client, err = http.client(opts)
+    print(tostring(client), type(err))
+end
+local client, err = http.client({timeout = 0.5, max_response_size = 8.0})
+print(type(client), tostring(err))
+
+-- expected9 --
+nil	string
+nil	string
+nil	string
+nil	string
+nil	string
+nil	string
+nil	string
+nil	string
+nil	string
+nil	string
+nil	string
+nil	string
+nil	string
+nil	string
+nil	string
+nil	string
+nil	string
+nil	string
+nil	string
+nil	string
+nil	string
+userdata	nil
+
+-- input10 --
+local client = http.client({timeout = 0.005})
+local response, err = client:get("http://localhost:18080/slow")
+print(tostring(response), type(err))
+
+-- expected10 --
+nil	string
+
+-- input11 --
+local size = 8 * 1024 * 1024
+local response = http.get("http://localhost:18080/body?size=" .. size)
+print(response.status, #response.body)
+local too_large, err = http.get("http://localhost:18080/body?size=" .. (size + 1))
+print(tostring(too_large), type(err))
+
+-- expected11 --
+200	8388608
+nil	string
+
+-- input12 --
+local client = http.client()
+local first = client:get("http://localhost:18080/connection").body
+local second = client:get("http://localhost:18080/connection").body
+print(tostring(first == second))
+local default_first = http.get("http://localhost:18080/connection").body
+local default_second = http.get("http://localhost:18080/connection").body
+print(tostring(default_first == default_second))
+
+-- expected12 --
+true
+true
+
+-- input13 --
+local client = http.client()
+local function failure(value, message)
+    print(tostring(value), type(message))
+end
+failure(client.get(nil, "http://localhost:18080/get"))
+failure(client.get({}, "http://localhost:18080/get"))
+failure(client.get(io.stdout, "http://localhost:18080/get"))
+failure(client.get("http://localhost:18080/get"))
+print(tostring(pcall(function() return client:missing("x") end)))
+
+-- expected13 --
+nil	string
+nil	string
+nil	string
+nil	string
+false

@@ -1,0 +1,6 @@
+-- input1 --
+local t = {1, 2, 3, 4, 5}
+print(arr.first(t, function(x) return x > 3 end))
+
+-- expected1 --
+4

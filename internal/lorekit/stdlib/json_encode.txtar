@@ -1,0 +1,23 @@
+-- input1 --
+print(json.encode({name = "Alice", age = 30}))
+
+-- expected1 --
+{"age":30,"name":"Alice"}
+
+-- input2 --
+print(json.encode({1, 2, 3}))
+
+-- expected2 --
+[1,2,3]
+
+-- input3 --
+print(json.encode("hello"))
+
+-- expected3 --
+"hello"
+
+-- input4 --
+print(json.encode(true))
+
+-- expected4 --
+true

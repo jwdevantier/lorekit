@@ -1,0 +1,33 @@
+-- input1 --
+local data = json.decode('{"name": "Alice", "age": 30}')
+print(data.name)
+print(data.age)
+
+-- expected1 --
+Alice
+30
+
+-- input2 --
+local data = json.decode('[1, 2, 3]')
+print(data[1])
+print(data[2])
+print(data[3])
+
+-- expected2 --
+1
+2
+3
+
+-- input3 --
+local data = json.decode('"hello"')
+print(data)
+
+-- expected3 --
+hello
+
+-- input4 --
+local data = json.decode('true')
+print(tostring(data))
+
+-- expected4 --
+true

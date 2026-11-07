@@ -1,0 +1,17 @@
+-- input1 --
+print(str.slice("hello world", 1, 5))
+
+-- expected1 --
+hello
+
+-- input2 --
+print(str.slice("hello world", 7))
+
+-- expected2 --
+world
+
+-- input3 --
+print(str.slice("hello", -2))
+
+-- expected3 --
+lo

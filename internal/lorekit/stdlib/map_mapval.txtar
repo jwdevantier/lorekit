@@ -1,0 +1,7 @@
+-- input1 --
+local m = {a = 1, b = 2, c = 3}
+local r = map.mapval(m, function(v) return v * 10 end)
+print(r.a, r.b, r.c)
+
+-- expected1 --
+10	20	30

@@ -1,0 +1,11 @@
+-- input1 --
+print(tostring(str.starts_with("hello world", "hello")))
+
+-- expected1 --
+true
+
+-- input2 --
+print(tostring(str.starts_with("hello world", "world")))
+
+-- expected2 --
+false

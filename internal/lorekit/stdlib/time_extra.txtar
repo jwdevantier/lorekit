@@ -1,0 +1,159 @@
+-- input1 --
+local t = time.now()
+print(t:format("MST"))
+print(t:format("-07:00"))
+print(type(os.date))
+print(type(t))
+print(tostring(t._time == nil))
+print(type(t.year))
+print(getmetatable(t))
+
+-- expected1 --
+UTC
++00:00
+function
+userdata
+true
+function
+time
+
+-- input2 --
+local t = time.parse("2006-01-02 15:04", "2026-02-25 10:00")
+print(t:add(90):format("2006-01-02 15:04:05"))
+print(t:add(-3600):format("2006-01-02 15:04:05"))
+print(t:add(0.5):format("15:04:05.000"))
+print(t:format("2006-01-02 15:04:05"))
+
+-- expected2 --
+2026-02-25 10:01:30
+2026-02-25 09:00:00
+10:00:00.500
+2026-02-25 10:00:00
+
+-- input3 --
+local t = time.parse("2006-01-02 15:04:05", "2026-02-25 10:00:00")
+print(t:add("1h30m"):format("15:04:05"))
+print(t:add("-15m"):format("15:04:05"))
+print(t:add("500ms"):format("15:04:05.000"))
+
+-- expected3 --
+11:30:00
+09:45:00
+10:00:00.500
+
+-- input4 --
+print(time.parseDuration("500ms"))
+print(time.parseDuration("-1m30s"))
+print(time.parseDuration("1.25s"))
+
+-- expected4 --
+0.5
+-90
+1.25
+
+-- input5 --
+local function failure(value, message)
+    print(tostring(value), type(message), tostring(#message > 0))
+end
+failure(time.parseDuration(""))
+failure(time.parseDuration("1"))
+failure(time.parseDuration("1 hour"))
+failure(time.parseDuration(true))
+failure(time.parseDuration())
+local t = time.parse("2006-01-02", "2026-02-25")
+failure(t:add(""))
+failure(t:add("1"))
+failure(t:add({}))
+failure(t:add())
+failure(t:add(true))
+
+-- expected5 --
+nil	string	true
+nil	string	true
+nil	string	true
+nil	string	true
+nil	string	true
+nil	string	true
+nil	string	true
+nil	string	true
+nil	string	true
+nil	string	true
+
+-- input6 --
+local function failure(value, message)
+    print(tostring(value), type(message), tostring(#message > 0))
+end
+local t = time.parse("2006-01-02", "2026-02-25")
+failure(t:add(0 / 0))
+failure(t:add(1 / 0))
+failure(t:add(-1 / 0))
+failure(t:add(9223372037))
+failure(t:add(-9223372037))
+
+-- expected6 --
+nil	string	true
+nil	string	true
+nil	string	true
+nil	string	true
+nil	string	true
+
+-- input7 --
+local function failure(value, message)
+    print(tostring(value), type(message), tostring(#message > 0))
+end
+failure(time.parse("2006-01-02", "not-a-date"))
+failure(time.parse("", "value"))
+failure(time.parse("2006-01-02", ""))
+failure(time.parse(nil, "2026-02-25"))
+failure(time.parse("2006-01-02", nil))
+
+-- expected7 --
+nil	string	true
+nil	string	true
+nil	string	true
+nil	string	true
+nil	string	true
+
+-- input8 --
+local function failure(value, message)
+    print(tostring(value), type(message), tostring(#message > 0))
+end
+local t = time.parse("2006-01-02", "2026-02-25")
+local year = t.year
+failure(year())
+failure(year({}))
+failure(year(io.stdout))
+local format = t.format
+failure(format(t))
+failure(format({}, "2006"))
+local add = t.add
+failure(add({}, 1))
+
+-- expected8 --
+nil	string	true
+nil	string	true
+nil	string	true
+nil	string	true
+nil	string	true
+nil	string	true
+
+-- input9 --
+local t = time.parse("2006-01-02", "2026-02-25")
+local assignedTime = pcall(function()
+    t._time = {}
+end)
+print(tostring(assignedTime))
+print(t:year())
+local assignedMethod = pcall(function()
+    t.year = function() return 1900 end
+end)
+print(tostring(assignedMethod))
+print(t:year())
+print(t:format("2006-01-02"))
+
+-- expected9 --
+false
+2026
+false
+2026
+2026-02-25

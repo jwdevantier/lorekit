@@ -1,0 +1,6 @@
+{
+  "query": "l:linux-mm AND rt:2025-01-01..2025-01-02",
+  "archive_entries": 715,
+  "unique_messages": 661,
+  "sorted_message_filename_sha256": "ac301cb6c361ef256431f7a6d8eb6216cb93bcdf4b356196b8b655b98aca9e73"
+}

@@ -1,0 +1,85 @@
+-- input1 --
+local empty = {}
+local function forbidden()
+    error("callback called")
+end
+print(tostring(map.any(empty, forbidden)))
+print(tostring(map.all(empty, forbidden)))
+print(tostring(next(map.mapval(empty, forbidden)) == nil))
+print(tostring(next(map.mapkey(empty, forbidden)) == nil))
+print(tostring(next(map.filter(empty, forbidden)) == nil))
+print(map.reduce(empty, forbidden, "initial"))
+
+-- expected1 --
+false
+true
+true
+true
+true
+initial
+
+-- input2 --
+local values = {a = 2, b = 3, c = 4, [10] = 5}
+local sum = map.reduce(values, function(acc, value)
+    return acc + value
+end, 0)
+local product = map.reduce(values, function(acc, value)
+    return acc * value
+end, 1)
+print(sum)
+print(product)
+
+-- expected2 --
+14
+120
+
+-- input3 --
+local single = {answer = 42}
+map.any(single, function(...)
+    print(select("#", ...), ...)
+    return true
+end)
+map.all(single, function(...)
+    print(select("#", ...), ...)
+    return true
+end)
+map.filter(single, function(...)
+    print(select("#", ...), ...)
+    return true
+end)
+map.mapval(single, function(...)
+    print(select("#", ...), ...)
+    return ...
+end)
+map.mapkey(single, function(...)
+    print(select("#", ...), ...)
+    return ...
+end)
+map.reduce(single, function(...)
+    print(select("#", ...), ...)
+    return 0
+end, "initial")
+
+-- expected3 --
+2	answer	42
+2	answer	42
+2	answer	42
+1	42
+1	answer
+2	initial	42
+
+-- input4 --
+local source = {a = 1, b = 2}
+local values = map.mapval(source, function(value) return value * 10 end)
+local keys = map.mapkey(source, function(key) return key .. "!" end)
+local filtered = map.filter(source, function(key, value) return value > 1 end)
+print(source.a, source.b)
+print(tostring(values ~= source), values.a, values.b)
+print(tostring(keys ~= source), keys["a!"], keys["b!"])
+print(tostring(filtered ~= source), tostring(filtered.a), filtered.b)
+
+-- expected4 --
+1	2
+true	10	20
+true	1	2
+true	nil	2

@@ -1,0 +1,6 @@
+-- input1 --
+local resp = http.delete("http://localhost:18080/delete")
+print(resp.status)
+
+-- expected1 --
+200

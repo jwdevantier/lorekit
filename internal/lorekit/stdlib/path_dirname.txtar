@@ -1,0 +1,17 @@
+-- input1 --
+print(path.dirname("/foo/bar/baz.txt"))
+
+-- expected1 --
+/foo/bar
+
+-- input2 --
+print(path.dirname("/foo/bar"))
+
+-- expected2 --
+/foo
+
+-- input3 --
+print(path.dirname("baz.txt"))
+
+-- expected3 --
+.

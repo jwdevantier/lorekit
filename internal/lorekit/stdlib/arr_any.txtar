@@ -1,0 +1,13 @@
+-- input1 --
+local t = {1, 2, 3}
+print(tostring(arr.any(t, function(x) return x == 2 end)))
+
+-- expected1 --
+true
+
+-- input2 --
+local t = {1, 2, 3}
+print(tostring(arr.any(t, function(x) return x == 5 end)))
+
+-- expected2 --
+false

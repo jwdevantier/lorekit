@@ -1,0 +1,7 @@
+-- input1 --
+local m = {a = 1, b = 2, c = 3}
+local r = map.filter(m, function(k, v) return v > 1 end)
+print(r.a, r.b, r.c)
+
+-- expected1 --
+2	3

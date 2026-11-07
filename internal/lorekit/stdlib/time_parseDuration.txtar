@@ -1,0 +1,17 @@
+-- input1 --
+print(time.parseDuration("1h"))
+
+-- expected1 --
+3600
+
+-- input2 --
+print(time.parseDuration("30m"))
+
+-- expected2 --
+1800
+
+-- input3 --
+print(time.parseDuration("1h30m"))
+
+-- expected3 --
+5400

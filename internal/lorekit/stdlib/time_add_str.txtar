@@ -1,0 +1,9 @@
+-- input1 --
+local t = time.parse("2006-01-02", "2026-02-25")
+print("hour:", t:hour())
+local later = t:add("1h")
+print("later hour:", later:hour())
+
+-- expected1 --
+hour:	0
+later hour:	1

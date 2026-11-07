@@ -1,0 +1,196 @@
+package neolore
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+
+	"lorebird.dev/lorekit/internal/lorekit"
+)
+
+func testModel(t *testing.T) Model {
+	t.Helper()
+	config := &Config{Profiles: map[string]lorekit.ResolvedProfile{
+		"test": {Label: "test", Name: "Test", Email: "test@example", Maildir: t.TempDir(), Views: []lorekit.ViewConfig{{Label: "week", Query: "date:1w.."}}},
+	}, Editor: []string{"true"}}
+	m := NewModel(config)
+	updated, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 25})
+	m = updated.(Model)
+	root := testNode("root", "subject", "Alice <alice@example>", 10)
+	root.Children = []*lorekit.ThreadNode{testNode("child", "Re: subject", "Bob <bob@example>", 30, "root")}
+	updated, _ = m.Update(threadsLoadedMsg{request: 1, roots: []*lorekit.ThreadNode{root}})
+	m = updated.(Model)
+	m.now = func() time.Time { return time.Unix(100, 0) }
+	return m
+}
+
+func keyMessage(text string) tea.KeyPressMsg {
+	switch text {
+	case "enter":
+		return tea.KeyPressMsg{Code: tea.KeyEnter}
+	case "esc":
+		return tea.KeyPressMsg{Code: tea.KeyEscape}
+	case "tab":
+		return tea.KeyPressMsg{Code: tea.KeyTab}
+	case "space":
+		return tea.KeyPressMsg{Code: tea.KeySpace}
+	case "ctrl+b":
+		return tea.KeyPressMsg{Code: 'b', Mod: tea.ModCtrl}
+	case "ctrl+d":
+		return tea.KeyPressMsg{Code: 'd', Mod: tea.ModCtrl}
+	case "ctrl+u":
+		return tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl}
+	case "ctrl+h":
+		return tea.KeyPressMsg{Code: 'h', Mod: tea.ModCtrl}
+	}
+	return tea.KeyPressMsg{Code: []rune(text)[0], Text: text}
+}
+
+func pressModel(t *testing.T, m Model, key string) (Model, tea.Cmd) {
+	t.Helper()
+	updated, cmd := m.Update(keyMessage(key))
+	return updated.(Model), cmd
+}
+
+func TestModelSidebarSortingCollapseAndView(t *testing.T) {
+	m := testModel(t)
+	if len(m.entries) != 4 || len(m.rows) != 2 || m.sortMode != SortLastReply {
+		t.Fatalf("entries=%d rows=%d roots=%d request=%d status=%q", len(m.entries), len(m.rows), len(m.roots), m.request, m.status)
+	}
+	m, _ = pressModel(t, m, "r")
+	if m.sortMode != SortRootDate {
+		t.Fatal("root sort key")
+	}
+	m, _ = pressModel(t, m, "u")
+	if m.sortMode != SortLastReply {
+		t.Fatal("updated sort key")
+	}
+	m, _ = pressModel(t, m, "ctrl+b")
+	if m.sidebar || m.focus != mailPane {
+		t.Fatal("sidebar did not toggle")
+	}
+	m, _ = pressModel(t, m, "ctrl+b")
+	if !m.sidebar {
+		t.Fatal("sidebar did not reopen")
+	}
+	m, _ = pressModel(t, m, "tab")
+	if m.focus != sidebarPane {
+		t.Fatal("tab did not focus sidebar")
+	}
+	m, _ = pressModel(t, m, "tab")
+	m, _ = pressModel(t, m, "h")
+	if len(m.rows) != 1 {
+		t.Fatalf("collapse left %d rows", len(m.rows))
+	}
+	m, _ = pressModel(t, m, "l")
+	if len(m.rows) != 2 {
+		t.Fatal("expand failed")
+	}
+	m, _ = pressModel(t, m, "?")
+	if !m.help || !strings.Contains(m.View().Content, "NEOLORE KEYS") {
+		t.Fatal("help did not open")
+	}
+}
+
+func TestWhichKeyIsBottomDockedAndFullWidth(t *testing.T) {
+	m := testModel(t)
+	m, _ = pressModel(t, m, "space")
+	panel := m.renderWhichKey()
+	if got := lipgloss.Width(panel); got != m.width {
+		t.Fatalf("panel width=%d want %d", got, m.width)
+	}
+	content := m.View().Content
+	lines := strings.Split(content, "\n")
+	if len(lines) != m.height || !strings.Contains(lines[len(lines)-1], "SPC- neolore root") {
+		t.Fatalf("which-key is not at the bottom: %d lines", len(lines))
+	}
+	statusIndex := strings.Index(content, m.status)
+	menuIndex := strings.Index(content, "SPC- neolore root")
+	if statusIndex < 0 || statusIndex > menuIndex {
+		t.Fatal("status bar must remain above which-key")
+	}
+}
+
+func TestWhichKeySortMenu(t *testing.T) {
+	m := testModel(t)
+	m, _ = pressModel(t, m, "space")
+	if m.menu != "root" || !strings.Contains(m.View().Content, "sort") {
+		t.Fatal("top-level which-key menu did not open")
+	}
+	m, _ = pressModel(t, m, "s")
+	if m.menu != "sort" {
+		t.Fatal("sort submenu did not open")
+	}
+	content := m.View().Content
+	for _, want := range []string{"by latest reply", "by first message", "reverse order"} {
+		if !strings.Contains(content, want) {
+			t.Errorf("sort menu missing %q", want)
+		}
+	}
+	m, _ = pressModel(t, m, "f")
+	if m.menu != "" || m.sortMode != SortRootDate {
+		t.Fatal("first-message sort was not selected")
+	}
+	m, _ = pressModel(t, m, "space")
+	m, _ = pressModel(t, m, "s")
+	m, _ = pressModel(t, m, "r")
+	if !m.reverse {
+		t.Fatal("reverse sort was not selected")
+	}
+	m, _ = pressModel(t, m, "space")
+	m, _ = pressModel(t, m, "s")
+	m, _ = pressModel(t, m, "l")
+	if m.sortMode != SortLastReply || !m.reverse {
+		t.Fatal("latest-reply selection did not preserve reverse flag")
+	}
+}
+
+func TestSidebarViewActivation(t *testing.T) {
+	m := testModel(t)
+	m.focus = sidebarPane
+	m.sidebarCursor = 1
+	m, cmd := pressModel(t, m, "enter")
+	if cmd == nil || m.activeQuery != "date:1w.." || m.activeTitle != "test / week" || !m.loading || m.focus != mailPane {
+		t.Fatalf("query=%q title=%q loading=%v focus=%v", m.activeQuery, m.activeTitle, m.loading, m.focus)
+	}
+}
+
+func TestViewMatchesTerminalAndColumns(t *testing.T) {
+	m := testModel(t)
+	content := m.View().Content
+	for _, want := range []string{"Subject", "From", "Started", "Last Reply", "PROFILES", "test", "Drafts", "Sent", "Re: subject"} {
+		if !strings.Contains(content, want) {
+			t.Errorf("view missing %q", want)
+		}
+	}
+	if strings.Contains(content, "────") {
+		t.Error("sidebar contains a divider row")
+	}
+	if strings.Contains(content, "NORMAL │") {
+		t.Error("status bar contains a static mode label")
+	}
+	lines := strings.Split(content, "\n")
+	if len(lines) != 25 {
+		t.Fatalf("lines=%d", len(lines))
+	}
+	for i, line := range lines {
+		if lipgloss.Width(line) != 100 {
+			t.Fatalf("line %d width=%d", i, lipgloss.Width(line))
+		}
+	}
+}
+
+func TestEmptyProfilesRender(t *testing.T) {
+	m := NewModel(&Config{Profiles: map[string]lorekit.ResolvedProfile{}, Editor: []string{"vi"}})
+	updated, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: 20})
+	m = updated.(Model)
+	if cmd := m.Init(); cmd == nil {
+		t.Fatal("empty config should still listen for status events")
+	}
+	if !strings.Contains(m.View().Content, "Ctrl+B sidebar") {
+		t.Fatal("empty model did not render its status bar")
+	}
+}

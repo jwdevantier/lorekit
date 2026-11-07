@@ -1,0 +1,10 @@
+-- input1 --
+local resp = http.post("http://localhost:18080/post", {
+    body = "test body"
+})
+print(resp.status)
+print(resp.body)
+
+-- expected1 --
+200
+received: test body

@@ -1,0 +1,11 @@
+-- input1 --
+print(str.replace("hello world", "world", "there"))
+
+-- expected1 --
+hello there
+
+-- input2 --
+print(str.replace("aaa", "a", "b", 2))
+
+-- expected2 --
+bba

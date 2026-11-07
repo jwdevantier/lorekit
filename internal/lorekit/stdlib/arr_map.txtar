@@ -1,0 +1,7 @@
+-- input1 --
+local t = {1, 2, 3}
+local r = arr.map(t, function(x) return x * 2 end)
+print(r[1], r[2], r[3])
+
+-- expected1 --
+2	4	6

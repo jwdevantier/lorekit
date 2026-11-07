@@ -1,0 +1,95 @@
+-- input1 --
+local root = "{{TMPDIR}}"
+local nested = path.join(root, "one", "two", "three")
+print(tostring(path.exists(nested)))
+print(tostring(path.mkdir(nested)))
+print(tostring(path.exists(nested)), tostring(path.isdir(nested)))
+print(tostring(path.mkdir(nested)))
+
+-- expected1 --
+false
+true
+true	true
+true
+
+-- input2 --
+local root = "{{TMPDIR}}"
+local file = path.join(root, "source.txt")
+local missing = path.join(root, "missing")
+print(tostring(path.exists(root)), tostring(path.isdir(root)), tostring(path.isfile(root)))
+print(tostring(path.exists(file)), tostring(path.isdir(file)), tostring(path.isfile(file)))
+print(tostring(path.exists(missing)), tostring(path.isdir(missing)), tostring(path.isfile(missing)))
+
+-- expected2 --
+true	true	false
+true	false	true
+false	false	false
+
+-- input3 --
+local root = path.join("{{TMPDIR}}", "listing")
+print(tostring(path.mkdir(root)))
+local file = assert(io.open(path.join(root, "b.txt"), "w"))
+file:write("b")
+file:close()
+file = assert(io.open(path.join(root, "a.txt"), "w"))
+file:write("a")
+file:close()
+print(tostring(path.mkdir(path.join(root, "z_dir"))))
+local entries = path.list(root)
+print(#entries)
+print(table.concat(entries, ","))
+
+-- expected3 --
+true
+true
+3
+a.txt,b.txt,z_dir
+
+-- input4 --
+local source = path.join("{{TMPDIR}}", "source.txt")
+local destination = path.join("{{TMPDIR}}", "copied.txt")
+print(tostring(path.copy(source, destination)))
+local file = assert(io.open(destination, "r"))
+print(file:read("*a"))
+file:close()
+print(_test_file_mode(source))
+print(_test_file_mode(destination))
+
+-- expected4 --
+true
+copied contents
+0640
+0640
+
+-- input5 --
+local root = "{{TMPDIR}}"
+local source = path.join(root, "source.txt")
+local function failure(value, message)
+    print(tostring(value), type(message), tostring(#message > 0))
+end
+failure(path.copy(source, path.join(root, "missing-parent", "out.txt")))
+failure(path.copy(path.join(root, "absent.txt"), path.join(root, "out.txt")))
+failure(path.copy(source, root))
+failure(path.list(path.join(root, "absent")))
+failure(path.mkdir(path.join(source, "child")))
+
+-- expected5 --
+nil	string	true
+nil	string	true
+nil	string	true
+nil	string	true
+nil	string	true
+
+-- input6 --
+local separator = package.config:sub(1, 1)
+local joined = path.join("alpha", "beta", "gamma")
+print(tostring(joined == table.concat({"alpha", "beta", "gamma"}, separator)))
+print(path.basename(joined))
+print(tostring(path.dirname(joined) == table.concat({"alpha", "beta"}, separator)))
+print(tostring(path.join() == ""))
+
+-- expected6 --
+true
+gamma
+true
+true

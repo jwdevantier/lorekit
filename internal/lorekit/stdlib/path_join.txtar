@@ -1,0 +1,11 @@
+-- input1 --
+print(path.join("a", "b", "c"))
+
+-- expected1 --
+a/b/c
+
+-- input2 --
+print(path.join("/foo", "bar", "baz.txt"))
+
+-- expected2 --
+/foo/bar/baz.txt

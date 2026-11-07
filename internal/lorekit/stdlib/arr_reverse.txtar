@@ -1,0 +1,7 @@
+-- input1 --
+local t = {1, 2, 3, 4, 5}
+arr.reverse(t)
+print(t[1], t[2], t[3], t[4], t[5])
+
+-- expected1 --
+5	4	3	2	1

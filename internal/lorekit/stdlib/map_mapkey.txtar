@@ -1,0 +1,7 @@
+-- input1 --
+local m = {a = 1, b = 2, c = 3}
+local r = map.mapkey(m, function(k) return k .. "_key" end)
+print(r.a_key, r.b_key, r.c_key)
+
+-- expected1 --
+1	2	3

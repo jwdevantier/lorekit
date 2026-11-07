@@ -1,0 +1,11 @@
+-- input1 --
+print(str.join({"a", "b", "c"}, ","))
+
+-- expected1 --
+a,b,c
+
+-- input2 --
+print(str.join({}, "-"))
+
+-- expected2 --
+

@@ -1,0 +1,84 @@
+package neolore
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestInitAndLoadConfig(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("VISUAL", "")
+	t.Setenv("EDITOR", "test-editor --wait")
+	if _, err := LoadConfig(); err == nil || !strings.Contains(err.Error(), "neolore init") {
+		t.Fatalf("missing config error: %v", err)
+	}
+	path, created, err := InitConfig()
+	if err != nil || !created {
+		t.Fatalf("path=%q created=%v err=%v", path, created, err)
+	}
+	dir, _ := ConfigDir()
+	if path != filepath.Join(dir, "init.lua") {
+		t.Fatal(path)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"editor", "leader", "theme", "popup_action_key", "message_view", "In-Reply-To", "lorefetch", "send_smtp", "on_fetch", "on_send"} {
+		if !strings.Contains(string(data), want) {
+			t.Errorf("template missing %q", want)
+		}
+	}
+	second, created, err := InitConfig()
+	if err != nil || created || second != path {
+		t.Fatalf("second=%q created=%v err=%v", second, created, err)
+	}
+	config, err := LoadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	config.Close()
+	if len(config.Profiles) != 0 || len(config.Editor) != 2 || config.Editor[0] != "test-editor" {
+		t.Fatalf("profiles=%v editor=%v", config.Profiles, config.Editor)
+	}
+
+	custom := `return {
+  editor = {"nvim", "--noplugin"},
+  leader = "comma",
+  theme = { action_key = { fg = "#123456", bold = false }, popup_action_key = { underline = true } },
+  message_view = { headers = { "Subject", "From" } },
+  profiles = { test = { maildir = "/tmp/mail", views = {{label="week",query="date:1w.."}} } },
+}`
+	if err := os.WriteFile(path, []byte(custom), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	config, err = LoadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer config.Close()
+	profile := config.Profiles["test"]
+	if profile.Maildir != "/tmp/mail" || len(profile.Views) != 1 || profile.Views[0].Label != "week" || len(config.Editor) != 2 || config.Editor[1] != "--noplugin" || config.Theme.groups["action_key"].Foreground != "#123456" || *config.Theme.groups["action_key"].Bold || !*config.Theme.groups["popup_action_key"].Underline || len(config.MessageHeaders) != 2 || config.MessageHeaders[0] != "Subject" || config.MessageHeaders[1] != "From" || config.Leader != "comma" {
+		t.Fatalf("profile=%#v editor=%v", profile, config.Editor)
+	}
+}
+
+func TestInitDoesNotOverwrite(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	path, _, err := InitConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("-- custom\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, created, err := InitConfig(); err != nil || created {
+		t.Fatalf("created=%v err=%v", created, err)
+	}
+	data, _ := os.ReadFile(path)
+	if string(data) != "-- custom\n" {
+		t.Fatal("existing config overwritten")
+	}
+}

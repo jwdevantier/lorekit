@@ -1,0 +1,13 @@
+-- input1 --
+local parts = str.split("a,b,c", ",")
+print(parts[1], parts[2], parts[3])
+
+-- expected1 --
+a	b	c
+
+-- input2 --
+local parts = str.split("hello", ",")
+print(parts[1])
+
+-- expected2 --
+hello
