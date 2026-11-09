@@ -47,7 +47,7 @@ func TestReplyActionsCreateDistinctDrafts(t *testing.T) {
 	m := actionModel(t)
 	m, _ = pressModel(t, m, "space")
 	m, _ = pressModel(t, m, "r")
-	if m.menu != "reply" {
+	if m.menu != "root" || len(m.menuPath) != 1 || m.menuPath[0] != "r" {
 		t.Fatal("reply submenu did not open")
 	}
 	m, cmd := pressModel(t, m, "a")
@@ -99,7 +99,8 @@ func TestForwardActionAndReaderAction(t *testing.T) {
 func TestMessageActionsHandleEmptySelection(t *testing.T) {
 	m := NewModel(&Config{Profiles: map[string]lorekit.ResolvedProfile{}, Editor: []string{"true"}})
 	m, _ = pressModel(t, m, "space")
-	m, cmd := pressModel(t, m, "r")
+	m, _ = pressModel(t, m, "r")
+	m, cmd := pressModel(t, m, "a")
 	if cmd != nil || m.menu != "" || m.status != errNoMessageSelected.Error() {
 		t.Fatalf("menu=%q status=%q", m.menu, m.status)
 	}

@@ -26,7 +26,7 @@ func TestInitAndLoadConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"editor", "leader", "theme", "popup_action_key", "message_view", "In-Reply-To", "lorefetch", "send_smtp", "on_fetch", "on_send"} {
+	for _, want := range []string{"editor", "leader", "setmenu", "menu_root", "menu_drafts", "defkey", "defgroup", "actions.reply_all", "b4", "xdg-open", "theme", "popup_action_key", "message_view", "In-Reply-To", "lorefetch", "send_smtp", "on_fetch", "on_send"} {
 		if !strings.Contains(string(data), want) {
 			t.Errorf("template missing %q", want)
 		}
@@ -44,7 +44,8 @@ func TestInitAndLoadConfig(t *testing.T) {
 		t.Fatalf("profiles=%v editor=%v", config.Profiles, config.Editor)
 	}
 
-	custom := `return {
+	custom := `defkey(menu_root, "b", function(ctx) end, "b4")
+return {
   editor = {"nvim", "--noplugin"},
   leader = "comma",
   theme = { action_key = { fg = "#123456", bold = false }, popup_action_key = { underline = true } },
@@ -60,7 +61,7 @@ func TestInitAndLoadConfig(t *testing.T) {
 	}
 	defer config.Close()
 	profile := config.Profiles["test"]
-	if profile.Maildir != "/tmp/mail" || len(profile.Views) != 1 || profile.Views[0].Label != "week" || len(config.Editor) != 2 || config.Editor[1] != "--noplugin" || config.Theme.groups["action_key"].Foreground != "#123456" || *config.Theme.groups["action_key"].Bold || !*config.Theme.groups["popup_action_key"].Underline || len(config.MessageHeaders) != 2 || config.MessageHeaders[0] != "Subject" || config.MessageHeaders[1] != "From" || config.Leader != "comma" {
+	if profile.Maildir != "/tmp/mail" || len(profile.Views) != 1 || profile.Views[0].Label != "week" || len(config.Editor) != 2 || config.Editor[1] != "--noplugin" || config.Theme.groups["action_key"].Foreground != "#123456" || *config.Theme.groups["action_key"].Bold || !*config.Theme.groups["popup_action_key"].Underline || len(config.MessageHeaders) != 2 || config.MessageHeaders[0] != "Subject" || config.MessageHeaders[1] != "From" || config.Leader != "comma" || config.Menus["root"].child("b") == nil || config.Menus["root"].child("b").description != "b4" {
 		t.Fatalf("profile=%#v editor=%v", profile, config.Editor)
 	}
 }

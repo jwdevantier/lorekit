@@ -9,6 +9,44 @@ import (
 )
 
 const initTemplate = `-- Neolore configuration. Lua is evaluated with Lua 5.5 (golua).
+
+-- This is the complete default menu setup. Uncomment either setmenu() call to
+-- replace that menu, then use defkey()/defgroup() below to extend or override it.
+-- setmenu(menu_root, {
+--   { "r", group = "reply" },
+--   { "ra", actions.reply_all, "reply all" },
+--   { "rs", actions.reply_sender, "directly to sender" },
+--   { "f", actions.forward, "forward" },
+--   { "F", actions.fetch, "fetch + index" },
+--   { "s", group = "sort" },
+--   { "sl", actions.sort_last, "by latest reply" },
+--   { "sf", actions.sort_root, "by first message" },
+--   { "sr", actions.sort_reverse, "reverse order" },
+--   { "v", actions.sidebar, "views / sidebar" },
+--   { "?", actions.help, "help" },
+--   { "q", actions.quit, "quit" },
+-- })
+-- setmenu(menu_drafts, {
+--   { "s", actions.send_draft, "send" },
+--   { "e", actions.edit_draft, "edit" },
+--   { "q", actions.save_draft, "save as draft" },
+--   { "d", actions.discard_draft, "discard message" },
+-- })
+
+-- Add groups and keys without replacing the built-in menus. Callbacks receive
+-- the selected message as ctx; ctx.id is its bare Message-ID and ctx.raw is
+-- the exact RFC message. A description is optional for defkey().
+-- defgroup(menu_root, "b", "b4")
+-- defkey(menu_root, "bb", function(ctx)
+--   return sh({ "b4", "am", ctx.id }, { cwd = "/path/to/linux" })
+-- end, "apply patch")
+-- defkey(menu_root, "o", function(ctx)
+--   return sh({ "xdg-open", "https://lore.kernel.org/all/" .. ctx.id })
+-- end, "open on lore.kernel.org")
+-- defkey(menu_drafts, "c", function(ctx)
+--   return sh({ "my-draft-checker" }, { stdin = ctx.raw })
+-- end, "check draft")
+
 return {
   -- External editor used for composing and editing drafts.
   -- editor = { "nvim" },
@@ -80,6 +118,7 @@ type Config struct {
 	Theme          Theme
 	MessageHeaders []string
 	Leader         string
+	Menus          map[string]*menuNode
 }
 
 func ConfigDir() (string, error) {
@@ -158,6 +197,11 @@ func LoadConfig() (*Config, error) {
 	if leader == "" {
 		leader = "space"
 	}
+	menus, err := buildMenus(vm.MenuDefinitions())
+	if err != nil {
+		vm.Close()
+		return nil, err
+	}
 	headers, err := vm.MessageViewHeaders()
 	if err != nil {
 		vm.Close()
@@ -166,7 +210,7 @@ func LoadConfig() (*Config, error) {
 	if len(headers) == 0 {
 		headers = append([]string(nil), DefaultMessageHeaders...)
 	}
-	return &Config{Dir: dir, Path: path, Runtime: vm, Profiles: profiles, Editor: editor, Theme: theme, MessageHeaders: headers, Leader: leader}, nil
+	return &Config{Dir: dir, Path: path, Runtime: vm, Profiles: profiles, Editor: editor, Theme: theme, MessageHeaders: headers, Leader: leader, Menus: menus}, nil
 }
 
 func (c *Config) Close() {

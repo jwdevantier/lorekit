@@ -60,6 +60,18 @@ func (vm *LuaRuntime) ThemeConfig() (map[string]map[string]any, error) {
 	return config, nil
 }
 
+// MessageActionContext is a snapshot of the selection passed to a custom
+// which-key callback. Raw preserves the original RFC message for stdin piping.
+type MessageActionContext struct {
+	Profile  string
+	Maildir  string
+	Kind     string
+	Path     string
+	Filename string
+	Mail     Mail
+	Raw      []byte
+}
+
 // WhichKeyLeader returns Neolore's configurable menu accelerator (default space).
 func (vm *LuaRuntime) WhichKeyLeader() string {
 	if vm.config == nil {

@@ -45,6 +45,8 @@ func keyMessage(text string) tea.KeyPressMsg {
 		return tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl}
 	case "ctrl+h":
 		return tea.KeyPressMsg{Code: 'h', Mod: tea.ModCtrl}
+	case "backspace":
+		return tea.KeyPressMsg{Code: tea.KeyBackspace}
 	}
 	return tea.KeyPressMsg{Code: []rune(text)[0], Text: text}
 }
@@ -121,7 +123,7 @@ func TestWhichKeySortMenu(t *testing.T) {
 		t.Fatal("top-level which-key menu did not open")
 	}
 	m, _ = pressModel(t, m, "s")
-	if m.menu != "sort" {
+	if m.menu != "root" || len(m.menuPath) != 1 || m.menuPath[0] != "s" {
 		t.Fatal("sort submenu did not open")
 	}
 	content := m.View().Content

@@ -95,6 +95,8 @@ draft menu (Drafts with a draft selected):
   q        save as draft        d        discard message
 
 Set leader in init.lua to change the menu accelerator (default space).
+Use defkey()/defgroup() to extend menus or setmenu() to replace their defaults.
+See docs/keybindings.md for key notation, actions, b4, and browser examples.
 
 theme:
   Optional semantic style groups in init.lua; subtle dark theme with orange accents by default.

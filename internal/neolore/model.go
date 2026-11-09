@@ -118,6 +118,8 @@ type Model struct {
 	sortMode     SortMode
 	reverse      bool
 	menu         string
+	menuPath     []string
+	menus        map[string]*menuNode
 	collapsed    map[*lorekit.ThreadNode]bool
 	draftPaths   map[*lorekit.ThreadNode]string
 	pendingG     bool
@@ -146,8 +148,12 @@ func NewModel(config *Config) Model {
 	if theme.groups == nil {
 		theme = DefaultTheme()
 	}
+	menus := config.Menus
+	if menus == nil {
+		menus, _ = buildMenus(nil)
+	}
 	m := Model{
-		config: config, theme: theme, leader: config.Leader, width: 100, height: 30, now: time.Now,
+		config: config, theme: theme, leader: config.Leader, width: 100, height: 30, now: time.Now, menus: menus,
 		sidebar: true, profiles: config.Profiles, sortMode: SortLastReply,
 		collapsed: make(map[*lorekit.ThreadNode]bool), draftPaths: make(map[*lorekit.ThreadNode]string), threadCache: make(map[string]*profileCacheEntry), fetchQueue: make(chan fetchProgressMsg, 32), statusQueue: make(chan string, 32),
 		status: "Ctrl+B sidebar · Tab pane · ? help",
@@ -279,7 +285,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.mailCursor = i
 					m.ensureMailVisible()
 					if msg.openDraftMenu {
-						m.menu = "draft"
+						m.menu, m.menuPath = "draft", nil
 						m.status = "draft saved: " + msg.selectDraftPath
 					}
 					break
@@ -290,6 +296,18 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case statusEventMsg:
 		m.status = msg.text
 		return m, m.waitStatus
+	case whichKeyActionFinishedMsg:
+		m.loading = false
+		if msg.err != nil {
+			m.status = msg.description + ": " + msg.err.Error()
+		} else if msg.action != "" {
+			return m.performMenuAction(msg.action)
+		} else if msg.status != "" {
+			m.status = msg.status
+		} else {
+			m.status = msg.description + ": done"
+		}
+		return m, nil
 	case fetchProgressMsg:
 		if msg.request == m.request {
 			progress := msg.progress
@@ -419,7 +437,7 @@ func (m Model) key(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if m.isLeader(key) {
-		m.menu = "root"
+		m.menu, m.menuPath = "root", nil
 		if _, err := m.selectedDraftPath(); err == nil {
 			m.menu = "draft"
 		}
@@ -492,73 +510,29 @@ func (m Model) isLeader(key tea.KeyPressMsg) bool {
 }
 
 func (m Model) whichKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
-	if key.Code == tea.KeyEscape || m.isLeader(key) {
-		m.menu = ""
+	if key.Code == tea.KeyEscape || m.isLeader(key) && len(m.menuPath) == 0 {
+		m.menu, m.menuPath = "", nil
 		return m, nil
 	}
-	switch m.menu {
-	case "root":
-		switch key.Text {
-		case "s":
-			m.menu = "sort"
-		case "r":
-			if _, err := m.selectedMessage(); err != nil {
-				m.menu, m.status = "", err.Error()
-			} else {
-				m.menu = "reply"
-			}
-		case "f":
-			return m.performMessageAction("forward")
-		case "F":
-			return m.startFetch()
-		case "v":
-			m.menu, m.sidebar, m.focus = "", true, sidebarPane
-		case "?":
-			m.menu, m.help = "", true
-		case "q":
-			return m, tea.Quit
-		default:
-			m.menu = ""
-		}
-	case "draft":
-		switch key.Text {
-		case "s":
-			return m.sendSelectedDraft()
-		case "e":
-			return m.editSelectedDraft()
-		case "q":
-			return m.saveSelectedDraft()
-		case "d":
-			return m.discardSelectedDraft()
-		default:
-			m.menu = ""
-		}
-	case "reply":
-		switch key.Text {
-		case "a":
-			return m.performMessageAction("reply-all")
-		case "s":
-			return m.performMessageAction("reply-sender")
-		default:
-			m.menu = ""
-		}
-	case "sort":
-		switch key.Text {
-		case "l":
-			m.sortMode = SortLastReply
-		case "f":
-			m.sortMode = SortRootDate
-		case "r":
-			m.reverse = !m.reverse
-		default:
-			m.menu = ""
-			return m, nil
-		}
-		m.menu = ""
-		m.rebuildRows()
-		m.status = fmt.Sprintf("%s · %d threads · %s · %s", m.activeTitle, len(m.roots), m.sortMode, sortDirection(m.reverse))
+	if key.Code == tea.KeyBackspace && len(m.menuPath) > 0 {
+		m.menuPath = m.menuPath[:len(m.menuPath)-1]
+		return m, nil
 	}
-	return m, nil
+	current := m.currentMenuNode()
+	if current == nil {
+		m.menu, m.menuPath = "", nil
+		return m, nil
+	}
+	child := current.child(keySequenceToken(key))
+	if child == nil || !child.isAction() && len(child.children) == 0 {
+		m.menu, m.menuPath = "", nil
+		return m, nil
+	}
+	if len(child.children) > 0 {
+		m.menuPath = append(m.menuPath, child.key)
+		return m, nil
+	}
+	return m.dispatchWhichKey(whichKeyItem{label: keySequenceLabel(child.key), description: child.description, node: child})
 }
 
 func (m Model) startFetch() (tea.Model, tea.Cmd) {
@@ -713,7 +687,7 @@ func (m Model) mailKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 func (m Model) readerKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.isLeader(key) {
-		m.menu = "root"
+		m.menu, m.menuPath = "root", nil
 		return m, nil
 	}
 	if key.Code == tea.KeyEscape || key.Text == "q" {
@@ -856,7 +830,7 @@ func (m Model) render() string {
 	if m.searchActive {
 		lines = append(lines, searchPanel)
 	}
-	lines = append(lines, styles.StatusBar.Render(fitLine(" "+status, m.width)))
+	lines = append(lines, styles.StatusBar.Render(fitColumn(" "+status, m.width)))
 	if m.menu != "" {
 		lines = append(lines, menuPanel)
 	} else {
@@ -973,19 +947,11 @@ func (m Model) renderKeyBar(width int) string {
 
 func (m Model) renderWhichKey() string {
 	styles := m.theme.Styles()
-	breadcrumb := "root"
-	items := [][2]string{{"r", "reply"}, {"f", "forward"}, {"F", "fetch + index"}, {"s", "sort"}, {"v", "views / sidebar"}, {"?", "help"}, {"q", "quit"}}
-	if m.menu == "draft" {
-		breadcrumb = "draft"
-		items = [][2]string{{"s", "send"}, {"e", "edit"}, {"q", "save as draft"}, {"d", "discard message"}}
-	}
-	if m.menu == "reply" {
-		breadcrumb = "reply"
-		items = [][2]string{{"a", "reply all"}, {"s", "directly to sender"}}
-	}
-	if m.menu == "sort" {
-		breadcrumb = "sort"
-		items = [][2]string{{"l", "by latest reply"}, {"f", "by first message"}, {"r", "reverse order (" + sortDirection(!m.reverse) + ")"}}
+	breadcrumb := m.menu
+	menuItems := m.whichKeyItems()
+	items := make([][2]string, 0, len(menuItems))
+	for _, item := range menuItems {
+		items = append(items, [2]string{item.label, item.description})
 	}
 	columns := min(3, max(1, m.width/35))
 	rows := (len(items) + columns - 1) / columns
@@ -1009,6 +975,9 @@ func (m Model) renderWhichKey() string {
 		}
 		lines = append(lines, line.String())
 	}
+	if current := m.currentMenuNode(); current != nil && len(m.menuPath) > 0 && current.description != "" {
+		breadcrumb = current.description
+	}
 	leader := strings.ToUpper(m.leader)
 	if m.leader == "space" {
 		leader = "SPC"
@@ -1030,6 +999,7 @@ func overlayCenter(base, popup string) string {
 }
 
 func fitColumn(value string, width int) string {
+	value = strings.ReplaceAll(value, "\r", " ")
 	value = strings.ReplaceAll(value, "\n", " ")
 	return fitLine(value, width)
 }
@@ -1083,8 +1053,10 @@ ctrl+b       hide sidebar for a wider mail list
 ?            toggle this help
 q, ctrl+c    quit
 
-Profiles, saved views, fetching, sending, the editor, and semantic UI styles
-are defined in <platform config>/neolore/init.lua. Drafts are opened with
+Profiles, saved views, fetching, sending, custom menu actions, the editor, and
+semantic UI styles are defined in <platform config>/neolore/init.lua. Use
+defkey()/defgroup() to extend menus; custom actions can run sh() commands.
+Drafts are opened with
 tea.ExecProcess so the editor gets the terminal until it exits. In the editor,
 --- on its own line separates headers from the body. After editing, the draft
 is selected and the send/edit/save/discard menu opens automatically.`

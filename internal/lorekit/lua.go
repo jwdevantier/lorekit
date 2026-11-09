@@ -49,14 +49,16 @@ type Event struct {
 type EventSink func(Event)
 
 type LuaRuntime struct {
-	r         *rt.Runtime
-	cleanup   func()
-	config    *rt.Table
-	smtp      SMTPConfig
-	stdout    io.Writer
-	progress  ProgressSink
-	events    EventSink
-	tempFiles []string
+	r              *rt.Runtime
+	cleanup        func()
+	config         *rt.Table
+	smtp           SMTPConfig
+	stdout         io.Writer
+	progress       ProgressSink
+	events         EventSink
+	tempFiles      []string
+	menus          map[string]*luaMenu
+	actionHandlers map[rt.Callable]string
 	// newFetcher is an optional test seam; nil means NewFetcher().
 	newFetcher func() *Fetcher
 }
@@ -69,6 +71,7 @@ func NewLuaRuntime(stdout io.Writer) *LuaRuntime {
 	vm.cleanup = lib.LoadAll(vm.r)
 	stdlib.Register(vm.r)
 	vm.installBuiltins()
+	vm.installMenuBuiltins()
 	return vm
 }
 func (vm *LuaRuntime) Close() {
@@ -115,6 +118,7 @@ func (vm *LuaRuntime) LoadFile(path string) error {
 	return vm.Load(string(data))
 }
 func (vm *LuaRuntime) Load(source string) error {
+	vm.menus = make(map[string]*luaMenu)
 	chunk, err := vm.r.CompileAndLoadLuaChunk("config.lua", []byte(source), rt.TableValue(vm.r.GlobalEnv()))
 	if err != nil {
 		return err
@@ -565,6 +569,9 @@ func shBuiltin(t *rt.Thread, c *rt.GoCont) (rt.Cont, error) {
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if len(c.Etc()) > 0 {
 		if options, ok := c.Etc()[0].TryTable(); ok {
+			if cwd, ok := options.Get(rt.StringValue("cwd")).TryString(); ok {
+				cmd.Dir = cwd
+			}
 			stdinValue := options.Get(rt.StringValue("stdin"))
 			stdinFileValue := options.Get(rt.StringValue("stdin_file"))
 			if stdin, ok := stdinValue.TryString(); ok {

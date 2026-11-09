@@ -3,6 +3,7 @@ package lorekit
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -111,6 +112,10 @@ func TestLuaSHParity(t *testing.T) {
 	})
 	t.Run("env", func(t *testing.T) {
 		assertLuaHook(t, `local r=sh({"sh","-c","printf \"$LOREBIRD_TEST\""},{env={LOREBIRD_TEST="yes"}}); return r.ok and r.stdout=="yes"`)
+	})
+	t.Run("cwd", func(t *testing.T) {
+		dir := t.TempDir()
+		assertLuaHook(t, `local r=sh({"sh","-c","printf \"$PWD\""},{cwd=`+strconv.Quote(dir)+`}); return r.ok and r.stdout==`+strconv.Quote(dir))
 	})
 	t.Run("gpg_pattern", func(t *testing.T) {
 		assertLuaHook(t, `local r=sh({"sh","-c","cat; printf signature"},{stdin="message\n"}); return r.ok and r.stdout=="message\nsignature"`)
