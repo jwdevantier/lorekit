@@ -56,6 +56,11 @@ func TestFetchStreamingGzipDedupAndIncremental(t *testing.T) {
 	if err != nil || second.NewMessages != 0 || second.TotalMessages != 2 {
 		t.Fatalf("second %#v: %v", second, err)
 	}
+	f.Full = true
+	third, err := f.FetchToMaildir(context.Background(), "s:test", "", dir)
+	if err != nil || third.NewMessages != 0 || third.TotalMessages != 2 {
+		t.Fatalf("full %#v: %v", third, err)
+	}
 	entries, _ := os.ReadDir(filepath.Join(dir, "new"))
 	if len(entries) != 2 {
 		t.Fatalf("files: %d", len(entries))
@@ -66,7 +71,7 @@ func TestFetchStreamingGzipDedupAndIncremental(t *testing.T) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if len(queries) != 2 || queries[0] != "s:test" || queries[1] != "s:test rt:2025-06-06.." {
+	if len(queries) != 3 || queries[0] != "s:test" || queries[1] != "s:test rt:2025-06-06.." || queries[2] != "s:test" {
 		t.Fatalf("queries: %#v", queries)
 	}
 }

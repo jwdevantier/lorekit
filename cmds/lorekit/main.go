@@ -2,98 +2,82 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
-	"time"
-
-	spike "lorebird.dev/lorekit/internal/lorekit"
+	"os/signal"
+	"syscall"
 )
 
 func main() {
-	if len(os.Args) < 2 {
-		usage()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	os.Exit(run(ctx, os.Args[1:], os.Stdout, os.Stderr))
+}
+
+func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 {
+		writeRootHelp(stdout)
+		return 0
 	}
-	var err error
-	switch os.Args[1] {
+	switch args[0] {
+	case "-h", "--help", "help":
+		if len(args) == 1 {
+			writeRootHelp(stdout)
+			return 0
+		}
+		switch args[1] {
+		case "fetch":
+			writeFetchHelp(stdout)
+			return 0
+		case "index":
+			writeIndexHelp(stdout)
+			return 0
+		case "query":
+			writeQueryHelp(stdout)
+			return 0
+		default:
+			fmt.Fprintf(stderr, "error: unknown help topic %q\n", args[1])
+			fmt.Fprintln(stderr, "hint: run 'lorekit --help' for available commands")
+			return 2
+		}
 	case "fetch":
-		fs := flag.NewFlagSet("fetch", flag.ExitOnError)
-		maildir := fs.String("maildir", "", "maildir path")
-		query := fs.String("query", "", "public-inbox query")
-		list := fs.String("list", "", "optional list path")
-		_ = fs.Parse(os.Args[2:])
-		result, fetchErr := spike.NewFetcher().FetchToMaildir(context.Background(), *query, *list, *maildir)
-		fmt.Printf("%d new of %d total; partial=%v\n", result.NewMessages, result.TotalMessages, result.TimedOut)
-		err = fetchErr
+		return runFetch(ctx, args[1:], stdout, stderr)
 	case "index":
-		fs := flag.NewFlagSet("index", flag.ExitOnError)
-		maildir := fs.String("maildir", "", "maildir path")
-		_ = fs.Parse(os.Args[2:])
-		db, openErr := spike.OpenIndex(spike.IndexPath(*maildir))
-		if openErr != nil {
-			err = openErr
-			break
-		}
-		defer db.Close()
-		var n int
-		n, err = spike.IndexMaildir(context.Background(), db, *maildir, nil)
-		fmt.Printf("indexed %d new messages\n", n)
+		return runIndex(ctx, args[1:], stdout, stderr)
 	case "query":
-		fs := flag.NewFlagSet("query", flag.ExitOnError)
-		maildir := fs.String("maildir", "", "maildir path")
-		limit := fs.Int("limit", 50, "result limit")
-		_ = fs.Parse(os.Args[2:])
-		query := fs.Arg(0)
-		db, openErr := spike.OpenIndex(spike.IndexPath(*maildir))
-		if openErr != nil {
-			err = openErr
-			break
-		}
-		defer db.Close()
-		var expr *spike.Expr
-		expr, err = spike.ParseQuery(query)
-		if err != nil {
-			break
-		}
-		var ids []string
-		ids, err = spike.Search(context.Background(), db, expr, time.Now(), *limit)
-		for _, id := range ids {
-			fmt.Println(id)
-		}
-	case "lua-check":
-		fs := flag.NewFlagSet("lua-check", flag.ExitOnError)
-		_ = fs.Parse(os.Args[2:])
-		if fs.NArg() != 1 {
-			err = fmt.Errorf("usage: lorekit lua-check FILE")
-			break
-		}
-		vm := spike.NewLuaRuntime(os.Stdout)
-		defer vm.Close()
-		if err = vm.LoadFile(fs.Arg(0)); err != nil {
-			break
-		}
-		var profiles map[string]spike.ResolvedProfile
-		profiles, err = vm.ResolveAllProfiles()
-		if err != nil {
-			break
-		}
-		labels := vm.ProfileOrder()
-		fmt.Printf("config OK: %d profile(s), global on_reply=%v global on_send=%v\n", len(labels), vm.HasOnReply(), vm.HasOnSend())
-		for _, label := range labels {
-			profile := profiles[label]
-			fmt.Printf("  %s: maildir=%s views=%d on_fetch=%v on_reply=%v on_send=%v\n",
-				label, profile.Maildir, len(profile.Views),
-				vm.HasOnFetch(label), vm.HasOnReplyFor(label), vm.HasOnSendFor(label))
-		}
+		return runQuery(ctx, args[1:], stdout, stderr)
 	default:
-		usage()
-	}
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "error:", err)
-		os.Exit(1)
+		fmt.Fprintf(stderr, "error: unknown command %q\n\n", args[0])
+		writeRootHelp(stderr)
+		return 2
 	}
 }
-func usage() {
-	fmt.Fprintln(os.Stderr, "usage: lorekit fetch|index|query|lua-check ...")
-	os.Exit(2)
+
+func newFlagSet(name string) *flag.FlagSet {
+	fs := flag.NewFlagSet(name, flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	fs.Usage = func() {}
+	return fs
+}
+
+func parseFlags(fs *flag.FlagSet, args []string, stdout, stderr io.Writer, help func(io.Writer), command string) int {
+	err := fs.Parse(args)
+	if errors.Is(err, flag.ErrHelp) {
+		help(stdout)
+		return 0
+	}
+	if err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		fmt.Fprintf(stderr, "hint: run 'lorekit %s --help' for options\n", command)
+		return 2
+	}
+	return -1
+}
+
+func writeJSON(w io.Writer, value any) error {
+	return json.NewEncoder(w).Encode(value)
 }

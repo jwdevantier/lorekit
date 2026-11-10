@@ -56,6 +56,9 @@ type Fetcher struct {
 	Progress FetchProgress
 	Now      func() time.Time
 	Client   *http.Client
+	// Full ignores the per-query incremental watermark. Duplicate messages
+	// are still skipped by the maildir cache.
+	Full bool
 }
 
 func NewFetcher() *Fetcher {
@@ -496,7 +499,7 @@ func (f *Fetcher) FetchToMaildir(ctx context.Context, query, list, maildir strin
 		return result, err
 	}
 	effective := query
-	if state, ok := cache.queries[query]; ok {
+	if state, ok := cache.queries[query]; ok && !f.Full {
 		effective = buildIncrementalQuery(query, state.LastDate)
 	}
 	stream, err := f.openMbox(ctx, effective, list)
