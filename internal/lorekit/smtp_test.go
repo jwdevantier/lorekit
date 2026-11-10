@@ -3,11 +3,7 @@ package lorekit
 import "testing"
 
 func TestSMTPConfig(t *testing.T) {
-	c := SMTPConfig{Password: "eval:printf 'secret\\n'"}
-	password, err := c.ResolvedPassword()
-	if err != nil || password != "secret" {
-		t.Fatalf("%q %v", password, err)
-	}
+	c := SMTPConfig{}
 	if !c.UseSTARTTLS() {
 		t.Fatal("default should use STARTTLS")
 	}
@@ -20,8 +16,5 @@ func TestSMTPConfig(t *testing.T) {
 	c.Port = 587
 	if c.UseSTARTTLS() {
 		t.Fatal("explicit override ignored")
-	}
-	if _, err := (SMTPConfig{Password: "sh:false"}).ResolvedPassword(); err == nil {
-		t.Fatal("failed password command accepted")
 	}
 }

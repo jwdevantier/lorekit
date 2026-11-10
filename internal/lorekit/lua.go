@@ -210,7 +210,10 @@ func (vm *LuaRuntime) DeliverOnSend(label string, message Mail) (Mail, bool, err
 	if err != nil {
 		return message, false, err
 	}
-	vm.smtp = smtpFromLua(profile.Get(rt.StringValue("smtp")))
+	vm.smtp, err = vm.resolveSMTP(profile, true)
+	if err != nil {
+		return message, false, err
+	}
 	if vm.config == nil {
 		return message, false, fmt.Errorf("no Lua config loaded")
 	}
@@ -311,7 +314,11 @@ func (vm *LuaRuntime) ResolveProfile(label string) (ResolvedProfile, error) {
 			}
 		}
 	}
-	if smtp := smtpFromLua(profile.Get(rt.StringValue("smtp"))); smtp.Host != "" {
+	smtp, err := vm.resolveSMTP(profile, false)
+	if err != nil {
+		return ResolvedProfile{}, err
+	}
+	if smtp.Host != "" {
 		resolved.SMTP = &smtp
 	}
 	return resolved, nil
@@ -528,22 +535,79 @@ func mailFromLua(t *rt.Table) Mail {
 	}
 	return m
 }
-func smtpFromLua(value rt.Value) SMTPConfig {
-	table, ok := value.TryTable()
-	if !ok {
-		return SMTPConfig{}
+
+// resolveSMTP merges global smtp defaults with the profile's smtp table.
+// Password thunks are evaluated only when resolvePassword is true (the send
+// path); the resolved string then replaces the function in its Lua table.
+func (vm *LuaRuntime) resolveSMTP(profile *rt.Table, resolvePassword bool) (SMTPConfig, error) {
+	var config SMTPConfig
+	if vm.config != nil {
+		if err := vm.applySMTPTable(&config, vm.config.Get(rt.StringValue("smtp")), resolvePassword); err != nil {
+			return SMTPConfig{}, err
+		}
 	}
-	port, _ := luaNumber(table.Get(rt.StringValue("port")))
-	config := SMTPConfig{Host: stringField(table, "host"), Username: stringField(table, "username"),
-		Password: stringField(table, "password"), Port: int(port)}
+	if err := vm.applySMTPTable(&config, profile.Get(rt.StringValue("smtp")), resolvePassword); err != nil {
+		return SMTPConfig{}, err
+	}
 	if config.Port == 0 {
 		config.Port = 587
+	}
+	return config, nil
+}
+
+func (vm *LuaRuntime) applySMTPTable(config *SMTPConfig, value rt.Value, resolvePassword bool) error {
+	table, ok := value.TryTable()
+	if !ok {
+		return nil
+	}
+	if value := table.Get(rt.StringValue("host")); !value.IsNil() {
+		host, ok := value.TryString()
+		if !ok {
+			return fmt.Errorf("smtp host must be a string")
+		}
+		config.Host = host
+	}
+	if value := table.Get(rt.StringValue("username")); !value.IsNil() {
+		username, ok := value.TryString()
+		if !ok {
+			return fmt.Errorf("smtp username must be a string")
+		}
+		config.Username = username
+	}
+	if port, ok := luaNumber(table.Get(rt.StringValue("port"))); ok && port != 0 {
+		config.Port = int(port)
 	}
 	if starttls := table.Get(rt.StringValue("starttls")); !starttls.IsNil() {
 		value := starttls.AsBool()
 		config.StartTLS = &value
 	}
-	return config
+	password := table.Get(rt.StringValue("password"))
+	if password.IsNil() {
+		return nil
+	}
+	if callable, ok := password.TryCallable(); ok {
+		if !resolvePassword {
+			return nil
+		}
+		result, err := rt.Call1(vm.r.MainThread(), rt.FunctionValue(callable))
+		if err != nil {
+			return fmt.Errorf("smtp password function: %w", err)
+		}
+		text, ok := result.TryString()
+		if !ok {
+			return fmt.Errorf("smtp password function must return a string")
+		}
+		text = strings.TrimRight(text, "\r\n")
+		table.Set(rt.StringValue("password"), rt.StringValue(text))
+		config.Password = text
+		return nil
+	}
+	text, ok := password.TryString()
+	if !ok {
+		return fmt.Errorf("smtp password must be a string or a function returning a string")
+	}
+	config.Password = text
+	return nil
 }
 
 // luaNumber accepts both Lua integers and floats.

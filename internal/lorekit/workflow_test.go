@@ -94,6 +94,24 @@ func TestSendMailWorkflowAutosavesDraftAndSent(t *testing.T) {
 			t.Fatalf("drafts=%v err=%v", drafts, listErr)
 		}
 	})
+
+	t.Run("password_thunk_failure_retains_draft", func(t *testing.T) {
+		dir := t.TempDir()
+		vm := NewLuaRuntime(nil)
+		defer vm.Close()
+		if err := vm.Load(`return {profiles={p={maildir="` + dir + `",smtp={host="smtp",password=function() error("secret unavailable") end}}}}`); err != nil {
+			t.Fatal(err)
+		}
+		message := Mail{From: "A <a@b>", To: "C <c@d>", Subject: "s", MessageID: "<id@host>", BodyText: "body", Headers: map[string]string{}}
+		_, ok, err := vm.SendMail("p", message)
+		if ok || err == nil || !strings.Contains(err.Error(), "secret unavailable") {
+			t.Fatalf("ok=%v err=%v", ok, err)
+		}
+		drafts, listErr := ListDrafts(filepath.Join(dir, DraftsSubdir))
+		if listErr != nil || len(drafts) != 1 {
+			t.Fatalf("drafts=%v err=%v", drafts, listErr)
+		}
+	})
 }
 
 func TestLuaLorefetchProgressAndIndex(t *testing.T) {

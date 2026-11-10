@@ -118,3 +118,110 @@ func TestLuaProfileOrder(t *testing.T) {
 		})
 	}
 }
+
+func TestLuaSMTPGlobalDefaults(t *testing.T) {
+	vm := NewLuaRuntime(io.Discard)
+	defer vm.Close()
+	if err := vm.Load(`
+return {
+  smtp = {
+    host = "smtp.example.com", port = 2525,
+    username = "global-user", password = "global-secret",
+  },
+  profiles = {
+    inherited = { maildir = "/tmp/inherited" },
+    override = {
+      maildir = "/tmp/override",
+      smtp = { host = "localhost", username = "local-user", password = "local-secret" },
+    },
+  },
+}`); err != nil {
+		t.Fatal(err)
+	}
+	profiles, err := vm.ResolveAllProfiles()
+	if err != nil {
+		t.Fatal(err)
+	}
+	inherited := profiles["inherited"].SMTP
+	if inherited == nil || inherited.Host != "smtp.example.com" || inherited.Port != 2525 || inherited.Username != "global-user" || inherited.Password != "global-secret" || !inherited.UseSTARTTLS() {
+		t.Fatalf("inherited smtp=%#v", inherited)
+	}
+	override := profiles["override"].SMTP
+	if override == nil || override.Host != "localhost" || override.Port != 2525 || override.Username != "local-user" || override.Password != "local-secret" {
+		t.Fatalf("override smtp=%#v", override)
+	}
+}
+
+func TestLuaSMTPPasswordStringIsVerbatim(t *testing.T) {
+	vm := NewLuaRuntime(io.Discard)
+	defer vm.Close()
+	if err := vm.Load(`return {profiles={p={maildir="/tmp",smtp={host="smtp",password="eval:false"}}}}`); err != nil {
+		t.Fatal(err)
+	}
+	profiles, err := vm.ResolveAllProfiles()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if smtp := profiles["p"].SMTP; smtp == nil || smtp.Password != "eval:false" {
+		t.Fatalf("smtp=%#v", smtp)
+	}
+}
+
+func TestLuaSMTPPasswordThunkErrors(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		source string
+		want   string
+	}{
+		{
+			name:   "function must return string",
+			source: `return {profiles={p={maildir="/tmp",smtp={host="smtp",password=function() return 42 end}}}}`,
+			want:   "must return a string",
+		},
+		{
+			name:   "function error propagates",
+			source: `return {profiles={p={maildir="/tmp",smtp={host="smtp",password=function() error("secret unavailable") end}}}}`,
+			want:   "secret unavailable",
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			vm := NewLuaRuntime(io.Discard)
+			defer vm.Close()
+			if err := vm.Load(test.source); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := vm.ResolveAllProfiles(); err != nil {
+				t.Fatalf("password thunk evaluated during config load: %v", err)
+			}
+			_, ok, err := vm.DeliverOnSend("p", Mail{From: "a@b", To: "c@d", Headers: map[string]string{}})
+			if err == nil || ok || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("ok=%v error=%v want %q", ok, err, test.want)
+			}
+		})
+	}
+}
+
+func TestLuaSMTPPasswordThunkCanShellOut(t *testing.T) {
+	vm := NewLuaRuntime(io.Discard)
+	defer vm.Close()
+	if err := vm.Load(`
+return {
+  profiles={p={maildir="/tmp",smtp={host="smtp",password=function()
+    local result = sh({"sh", "-c", "printf 'secret\\n'"})
+    return result.stdout
+  end}}},
+  on_send=function() return true end,
+}`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := vm.ResolveAllProfiles(); err != nil {
+		t.Fatal(err)
+	}
+	_, ok, err := vm.DeliverOnSend("p", Mail{From: "a@b", To: "c@d", Headers: map[string]string{}})
+	if err != nil || !ok {
+		t.Fatalf("ok=%v err=%v", ok, err)
+	}
+	if vm.smtp.Password != "secret" {
+		t.Fatalf("smtp=%#v", vm.smtp)
+	}
+}

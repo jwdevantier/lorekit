@@ -56,6 +56,19 @@ return {
     email = "you@example.com",
   },
 
+  -- Optional global SMTP defaults. Profiles may override any field.
+  -- password is either a literal string or a function returning one.
+  -- Functions run when sending, so the UI starts without waiting for secrets.
+  -- smtp = {
+  --   host = "smtp.example.com", port = 587,
+  --   username = "you@example.com",
+  --   password = function()
+  --     local result = sh({ "gopass", "show", "-o", "mail/smtp-password" })
+  --     if not result.ok then error("gopass: " .. result.stderr) end
+  --     return result.stdout
+  --   end,
+  -- },
+
   -- External editor used for composing and editing drafts.
   -- editor = { "nvim", "+" }, -- "+" places the cursor at the end of the draft
   -- editor = { "code", "--wait" },
@@ -107,11 +120,13 @@ return {
     --     return result.ok
     --   end,
     --
-    --   -- Optional SMTP settings used by send_smtp(). Never commit secrets.
+    --   -- Optional per-profile SMTP override; inherits global smtp.* otherwise.
+    --   -- Never commit secrets; use a thunk and a password manager instead.
     --   smtp = {
-    --     host = "smtp.example.com", port = 587,
     --     username = "you@example.com",
-    --     password = "eval:pass show mail/smtp-password",
+    --     password = function()
+    --       return sh({ "gopass", "show", "-o", "mail/smtp-password" }).stdout
+    --     end,
     --   },
     -- },
   },

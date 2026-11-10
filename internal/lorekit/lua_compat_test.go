@@ -37,7 +37,7 @@ func TestLuaConfigResolutionParity(t *testing.T) {
 	if err := vm.Load(`return {
   sender = { name = "Global User", email = "global@example.com" },
   profiles = {
-    ["local"] = { name = "Local User", email = "local@example.com", maildir = "/tmp/local", views = {{label="patches",query="subject:[PATCH]"}}, smtp = {host="smtp.example.com",username="me@example.com",password="eval:printf secret",starttls=true} },
+    ["local"] = { name = "Local User", email = "local@example.com", maildir = "/tmp/local", views = {{label="patches",query="subject:[PATCH]"}}, smtp = {host="smtp.example.com",username="me@example.com",password="literal secret",starttls=true} },
     inherited = { maildir = "/tmp/inherited", views = {{label="inbox",query="date:1w.."}} },
     partial = { name = "Local Name", maildir = "/tmp/partial" },
   },
@@ -48,7 +48,7 @@ func TestLuaConfigResolutionParity(t *testing.T) {
 	if err != nil || local.Label != "local" || local.Name != "Local User" || local.Email != "local@example.com" || local.Maildir != "/tmp/local" || len(local.Views) != 1 {
 		t.Fatalf("%#v %v", local, err)
 	}
-	if local.SMTP == nil || local.SMTP.Host != "smtp.example.com" || local.SMTP.Username != "me@example.com" || local.SMTP.Password != "eval:printf secret" || local.SMTP.StartTLS == nil || !*local.SMTP.StartTLS {
+	if local.SMTP == nil || local.SMTP.Host != "smtp.example.com" || local.SMTP.Username != "me@example.com" || local.SMTP.Password != "literal secret" || local.SMTP.StartTLS == nil || !*local.SMTP.StartTLS {
 		t.Fatalf("smtp=%#v", local.SMTP)
 	}
 	inherited, err := vm.ResolveProfile("inherited")
@@ -186,14 +186,17 @@ func TestLuaHelpersAndHooksParity(t *testing.T) {
 	})
 }
 
-func TestLuaSMTPPasswordFailureParity(t *testing.T) {
+func TestLuaSMTPPasswordThunkFailure(t *testing.T) {
 	vm := NewLuaRuntime(nil)
 	defer vm.Close()
-	if err := vm.Load(`return {profiles={p={maildir="/tmp",smtp={host="localhost",password="eval:false"}}}}`); err != nil {
+	if err := vm.Load(`return {profiles={p={maildir="/tmp",smtp={host="localhost",password=function() error("secret unavailable") end}}}}`); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := vm.ResolveAllProfiles(); err != nil {
+		t.Fatalf("password thunk evaluated during config load: %v", err)
+	}
 	_, ok, err := vm.DeliverOnSend("p", Mail{From: "a@b", To: "c@d", Headers: map[string]string{}})
-	if err == nil || ok || !strings.Contains(err.Error(), "password command failed") {
+	if err == nil || ok || !strings.Contains(err.Error(), "secret unavailable") {
 		t.Fatalf("ok=%v err=%v", ok, err)
 	}
 }

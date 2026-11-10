@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"crypto/tls"
 	"fmt"
-	"os/exec"
-	"strings"
 	"time"
 
 	"github.com/emersion/go-sasl"
@@ -26,22 +24,6 @@ func (c SMTPConfig) UseSTARTTLS() bool {
 	}
 	return c.Port != 465
 }
-func (c SMTPConfig) ResolvedPassword() (string, error) {
-	command := ""
-	if strings.HasPrefix(c.Password, "eval:") {
-		command = strings.TrimPrefix(c.Password, "eval:")
-	} else if strings.HasPrefix(c.Password, "sh:") {
-		command = strings.TrimPrefix(c.Password, "sh:")
-	}
-	if command == "" {
-		return c.Password, nil
-	}
-	output, err := exec.Command("sh", "-c", command).Output()
-	if err != nil {
-		return "", fmt.Errorf("password command failed: %w", err)
-	}
-	return strings.TrimRight(string(output), "\r\n"), nil
-}
 
 // SendSMTP streams an existing RFC 2822 message. go-smtp provides explicit
 // STARTTLS/implicit-TLS setup, SASL authentication, and command deadlines.
@@ -49,13 +31,13 @@ func SendSMTP(config SMTPConfig, envelopeFrom string, envelopeTo []string, raw [
 	if config.Port == 0 {
 		config.Port = 587
 	}
-	password, err := config.ResolvedPassword()
-	if err != nil {
-		return err
-	}
+	password := config.Password
 	address := fmt.Sprintf("%s:%d", config.Host, config.Port)
 	tlsConfig := &tls.Config{ServerName: config.Host, MinVersion: tls.VersionTLS12}
-	var client *smtp.Client
+	var (
+		client *smtp.Client
+		err    error
+	)
 	if config.UseSTARTTLS() {
 		client, err = smtp.DialStartTLS(address, tlsConfig)
 	} else {

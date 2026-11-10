@@ -27,7 +27,7 @@ func TestInitAndLoadConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"sender", "name", "email", "editor", "nvim", "+", "leader", "setmenu", "menu_root", "menu_drafts", "defkey", "defgroup", "actions.reply_all", "b4", "xdg-open", "theme", "popup_action_key", "message_view", "In-Reply-To", "lorefetch", "lei", "send_smtp", "msmtp", "---(OR)", "on_fetch", "on_send"} {
+	for _, want := range []string{"sender", "name", "email", "smtp", "gopass", `"show", "-o"`, "editor", "nvim", "+", "leader", "setmenu", "menu_root", "menu_drafts", "defkey", "defgroup", "actions.reply_all", "b4", "xdg-open", "theme", "popup_action_key", "message_view", "In-Reply-To", "lorefetch", "lei", "send_smtp", "msmtp", "---(OR)", "on_fetch", "on_send"} {
 		if !strings.Contains(string(data), want) {
 			t.Errorf("template missing %q", want)
 		}
@@ -107,5 +107,33 @@ func TestLoadConfigProfileOrder(t *testing.T) {
 	want := []string{"qemu-devel", "test", "kernel-mm"}
 	if !reflect.DeepEqual(config.ProfileOrder, want) {
 		t.Fatalf("ProfileOrder=%v want %v", config.ProfileOrder, want)
+	}
+}
+
+func TestLoadConfigLeavesSMTPPasswordThunkLazy(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	path, _, err := InitConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	custom := `return {
+	sender = {name="Test", email="test@example.com"},
+	smtp = {
+		host = "smtp.example.com", port = 587, username = "test",
+		password = function() error("password thunk must not run at load") end,
+	},
+	profiles = { p = {maildir="/tmp/p"} },
+}`
+	if err := os.WriteFile(path, []byte(custom), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	config, err := LoadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer config.Close()
+	smtp := config.Profiles["p"].SMTP
+	if smtp == nil || smtp.Host != "smtp.example.com" || smtp.Port != 587 || smtp.Username != "test" || smtp.Password != "" {
+		t.Fatalf("smtp=%#v", smtp)
 	}
 }
