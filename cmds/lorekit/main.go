@@ -5,7 +5,6 @@ import (
 	"flag"
 	"fmt"
 	"os"
-	"sort"
 	"time"
 
 	spike "lorebird.dev/lorekit/internal/lorekit"
@@ -78,11 +77,7 @@ func main() {
 		if err != nil {
 			break
 		}
-		labels := make([]string, 0, len(profiles))
-		for label := range profiles {
-			labels = append(labels, label)
-		}
-		sort.Strings(labels)
+		labels := vm.ProfileOrder()
 		fmt.Printf("config OK: %d profile(s), global on_reply=%v global on_send=%v\n", len(labels), vm.HasOnReply(), vm.HasOnSend())
 		for _, label := range labels {
 			profile := profiles[label]

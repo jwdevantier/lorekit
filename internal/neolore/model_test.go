@@ -1,6 +1,7 @@
 package neolore
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -194,5 +195,31 @@ func TestEmptyProfilesRender(t *testing.T) {
 	}
 	if !strings.Contains(m.View().Content, "Ctrl+B sidebar") {
 		t.Fatal("empty model did not render its status bar")
+	}
+}
+
+func TestModelUsesConfiguredProfileOrder(t *testing.T) {
+	config := &Config{
+		Profiles: map[string]lorekit.ResolvedProfile{
+			"kernel-mm":  {Label: "kernel-mm", Maildir: t.TempDir()},
+			"qemu-devel": {Label: "qemu-devel", Maildir: t.TempDir()},
+			"test":       {Label: "test", Maildir: t.TempDir()},
+		},
+		ProfileOrder: []string{"qemu-devel", "test", "kernel-mm"},
+		Editor:       []string{"true"},
+	}
+	m := NewModel(config)
+	var got []string
+	for _, entry := range m.entries {
+		if entry.kind == profileRow {
+			got = append(got, entry.label)
+		}
+	}
+	want := []string{"qemu-devel", "test", "kernel-mm"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("sidebar profile order=%v want %v", got, want)
+	}
+	if m.activeProfile != want[0] {
+		t.Fatalf("active profile=%q want %q", m.activeProfile, want[0])
 	}
 }

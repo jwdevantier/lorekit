@@ -168,11 +168,26 @@ func NewModel(config *Config) Model {
 			}
 		})
 	}
-	labels := make([]string, 0, len(config.Profiles))
-	for label := range config.Profiles {
-		labels = append(labels, label)
+	order := config.ProfileOrder
+	if len(order) == 0 && config.Runtime != nil {
+		order = config.Runtime.ProfileOrder()
 	}
-	sort.Strings(labels)
+	labels := make([]string, 0, len(config.Profiles))
+	seen := make(map[string]bool)
+	for _, label := range order {
+		if _, ok := config.Profiles[label]; ok && !seen[label] {
+			labels = append(labels, label)
+			seen[label] = true
+		}
+	}
+	var rest []string
+	for label := range config.Profiles {
+		if !seen[label] {
+			rest = append(rest, label)
+		}
+	}
+	sort.Strings(rest)
+	labels = append(labels, rest...)
 	if len(labels) > 0 {
 		m.activeProfile, m.activeTitle, m.request, m.loading = labels[0], labels[0], 1, true
 	}

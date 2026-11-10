@@ -3,6 +3,7 @@ package lorekit
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -61,6 +62,9 @@ func TestLuaConfigResolutionParity(t *testing.T) {
 	all, err := vm.ResolveAllProfiles()
 	if err != nil || len(all) != 3 || all["inherited"].Name != "Global User" {
 		t.Fatalf("%#v %v", all, err)
+	}
+	if order := vm.ProfileOrder(); !reflect.DeepEqual(order, []string{"local", "inherited", "partial"}) {
+		t.Fatalf("profile order=%v", order)
 	}
 
 	defaults := NewLuaRuntime(nil)

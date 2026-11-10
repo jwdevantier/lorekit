@@ -3,6 +3,7 @@ package neolore
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -81,5 +82,30 @@ func TestInitDoesNotOverwrite(t *testing.T) {
 	data, _ := os.ReadFile(path)
 	if string(data) != "-- custom\n" {
 		t.Fatal("existing config overwritten")
+	}
+}
+
+func TestLoadConfigProfileOrder(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	path, _, err := InitConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	custom := `return {profiles={
+		["qemu-devel"] = {maildir="/tmp/qemu"},
+		test = {maildir="/tmp/test"},
+		["kernel-mm"] = {maildir="/tmp/mm"},
+	}}`
+	if err := os.WriteFile(path, []byte(custom), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	config, err := LoadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer config.Close()
+	want := []string{"qemu-devel", "test", "kernel-mm"}
+	if !reflect.DeepEqual(config.ProfileOrder, want) {
+		t.Fatalf("ProfileOrder=%v want %v", config.ProfileOrder, want)
 	}
 }

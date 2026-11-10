@@ -7,8 +7,10 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"sort"
 	"strings"
 
+	"github.com/arnodel/golua/ast"
 	"github.com/arnodel/golua/lib"
 	rt "github.com/arnodel/golua/runtime"
 
@@ -59,6 +61,7 @@ type LuaRuntime struct {
 	tempFiles      []string
 	menus          map[string]*luaMenu
 	actionHandlers map[rt.Callable]string
+	profileOrder   []string
 	// newFetcher is an optional test seam; nil means NewFetcher().
 	newFetcher func() *Fetcher
 }
@@ -123,6 +126,7 @@ func (vm *LuaRuntime) Load(source string) error {
 	if err != nil {
 		return err
 	}
+	order := luaProfileOrder(vm.r, source)
 	value, err := rt.Call1(vm.r.MainThread(), rt.FunctionValue(chunk))
 	if err != nil {
 		return err
@@ -136,6 +140,7 @@ func (vm *LuaRuntime) Load(source string) error {
 		}
 		vm.config = config
 	}
+	vm.profileOrder = order
 	return nil
 }
 func (vm *LuaRuntime) profile(label string) (*rt.Table, error) {
@@ -310,6 +315,47 @@ func (vm *LuaRuntime) ResolveProfile(label string) (ResolvedProfile, error) {
 	return resolved, nil
 }
 
+// ProfileOrder returns the profile labels in configuration order. Profiles
+// written as literal table fields keep their source order; any profiles added
+// dynamically are appended in sorted order.
+func (vm *LuaRuntime) ProfileOrder() []string {
+	if vm.config == nil {
+		return nil
+	}
+	profiles, ok := vm.config.Get(rt.StringValue("profiles")).TryTable()
+	if !ok {
+		return nil
+	}
+	present := make(map[string]bool)
+	key := rt.NilValue
+	for {
+		next, _, ok := profiles.Next(key)
+		if !ok || next.IsNil() {
+			break
+		}
+		if label, ok := next.TryString(); ok {
+			present[label] = true
+		}
+		key = next
+	}
+	order := make([]string, 0, len(present))
+	seen := make(map[string]bool)
+	for _, label := range vm.profileOrder {
+		if present[label] && !seen[label] {
+			order = append(order, label)
+			seen[label] = true
+		}
+	}
+	var rest []string
+	for label := range present {
+		if !seen[label] {
+			rest = append(rest, label)
+		}
+	}
+	sort.Strings(rest)
+	return append(order, rest...)
+}
+
 func (vm *LuaRuntime) ResolveAllProfiles() (map[string]ResolvedProfile, error) {
 	if vm.config == nil {
 		return nil, fmt.Errorf("no Lua config loaded")
@@ -334,6 +380,104 @@ func (vm *LuaRuntime) ResolveAllProfiles() (map[string]ResolvedProfile, error) {
 		key = next
 	}
 	return resolved, nil
+}
+
+// luaProfileOrder extracts the order of literal profile fields from the Lua
+// source. Lua tables do not retain insertion order, so the AST is the only
+// place where the order written in the config still exists.
+func luaProfileOrder(r *rt.Runtime, source string) []string {
+	block, _, err := r.ParseLuaChunk("config.lua", []byte(source))
+	if err != nil {
+		return nil
+	}
+	bindings := make(map[string]ast.ExpNode)
+	bind := func(name string, value ast.ExpNode) {
+		if table, ok := tableExpression(value, bindings); ok {
+			bindings[name] = table
+		} else {
+			delete(bindings, name)
+		}
+	}
+	for _, stat := range block.Stats {
+		switch s := stat.(type) {
+		case ast.AssignStat:
+			for i, dest := range s.Dest {
+				if i >= len(s.Src) {
+					break
+				}
+				if name, ok := dest.(ast.Name); ok {
+					bind(name.Val, s.Src[i])
+				}
+			}
+		case ast.GlobalStat:
+			for i, name := range s.NameAttribs {
+				if i >= len(s.Values) {
+					break
+				}
+				bind(name.Name.Val, s.Values[i])
+			}
+		case ast.LocalStat:
+			for i, name := range s.NameAttribs {
+				if i >= len(s.Values) {
+					break
+				}
+				bind(name.Name.Val, s.Values[i])
+			}
+		}
+	}
+	var config ast.ExpNode
+	if len(block.Return) > 0 {
+		config = block.Return[0]
+	}
+	if config == nil {
+		config = bindings["config"]
+	}
+	if config == nil {
+		return nil
+	}
+	configTable, ok := tableExpression(config, bindings)
+	if !ok {
+		return nil
+	}
+	var order []string
+	for _, field := range configTable.Fields {
+		if luaFieldKey(field.Key) != "profiles" {
+			continue
+		}
+		profiles, ok := tableExpression(field.Value, bindings)
+		if !ok {
+			continue
+		}
+		order = order[:0]
+		seen := make(map[string]bool)
+		for _, profile := range profiles.Fields {
+			label := luaFieldKey(profile.Key)
+			if label == "" || seen[label] {
+				continue
+			}
+			seen[label] = true
+			order = append(order, label)
+		}
+	}
+	return order
+}
+
+func tableExpression(exp ast.ExpNode, bindings map[string]ast.ExpNode) (ast.TableConstructor, bool) {
+	switch e := exp.(type) {
+	case ast.TableConstructor:
+		return e, true
+	case ast.Name:
+		table, ok := bindings[e.Val].(ast.TableConstructor)
+		return table, ok
+	}
+	return ast.TableConstructor{}, false
+}
+
+func luaFieldKey(key ast.ExpNode) string {
+	if s, ok := key.(ast.String); ok {
+		return string(s.Val)
+	}
+	return ""
 }
 
 func recipientList(m Mail) []string {

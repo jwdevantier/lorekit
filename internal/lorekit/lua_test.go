@@ -2,6 +2,7 @@ package lorekit
 
 import (
 	"io"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -60,5 +61,60 @@ func TestLuaGlobalConfigStyle(t *testing.T) {
 	}
 	if _, err := vm.CallOnSend("p", Mail{}); err == nil || !strings.Contains(err.Error(), "no on_send") {
 		t.Fatalf("missing dispatch error: %v", err)
+	}
+}
+
+func TestLuaProfileOrder(t *testing.T) {
+	tests := []struct {
+		name   string
+		source string
+		want   []string
+	}{
+		{
+			name: "returned_table",
+			source: `return {profiles={
+				["qemu-devel"] = {},
+				test = {},
+				["kernel-mm"] = {},
+			}}`,
+			want: []string{"qemu-devel", "test", "kernel-mm"},
+		},
+		{
+			name:   "global_config",
+			source: `config = {profiles={zeta={}, alpha={}, ["kernel-mm"]={}}}`,
+			want:   []string{"zeta", "alpha", "kernel-mm"},
+		},
+		{
+			name:   "named_profiles_table",
+			source: "local p = {zebra={}, ant={}}\nreturn {profiles=p}",
+			want:   []string{"zebra", "ant"},
+		},
+		{
+			name:   "config_table_variable",
+			source: "local cfg = {profiles={z={}, a={}}}\nreturn cfg",
+			want:   []string{"z", "a"},
+		},
+		{
+			name:   "dynamic_profiles_fall_back_to_sorted",
+			source: "local p = {}\np.zeta = {}\np.alpha = {}\nreturn {profiles=p}",
+			want:   []string{"alpha", "zeta"},
+		},
+		{
+			name:   "empty_profiles",
+			source: `return {profiles={}}`,
+			want:   []string{},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			vm := NewLuaRuntime(io.Discard)
+			defer vm.Close()
+			if err := vm.Load(tt.source); err != nil {
+				t.Fatal(err)
+			}
+			if got := vm.ProfileOrder(); !reflect.DeepEqual(got, tt.want) {
+				t.Fatalf("ProfileOrder()=%v want %v", got, tt.want)
+			}
+		})
 	}
 }

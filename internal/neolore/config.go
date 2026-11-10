@@ -114,6 +114,7 @@ type Config struct {
 	Path           string
 	Runtime        *lorekit.LuaRuntime
 	Profiles       map[string]lorekit.ResolvedProfile
+	ProfileOrder   []string
 	Editor         []string
 	Theme          Theme
 	MessageHeaders []string
@@ -210,7 +211,7 @@ func LoadConfig() (*Config, error) {
 	if len(headers) == 0 {
 		headers = append([]string(nil), DefaultMessageHeaders...)
 	}
-	return &Config{Dir: dir, Path: path, Runtime: vm, Profiles: profiles, Editor: editor, Theme: theme, MessageHeaders: headers, Leader: leader, Menus: menus}, nil
+	return &Config{Dir: dir, Path: path, Runtime: vm, Profiles: profiles, ProfileOrder: vm.ProfileOrder(), Editor: editor, Theme: theme, MessageHeaders: headers, Leader: leader, Menus: menus}, nil
 }
 
 func (c *Config) Close() {
