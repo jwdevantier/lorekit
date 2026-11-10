@@ -29,6 +29,9 @@ func main() {
 		if err != nil {
 			fatal(err)
 		}
+		if _, warning := neolore.EnsureLuaDefinitions(); warning != nil {
+			fmt.Fprintln(os.Stderr, "neolore: warning:", warning)
+		}
 		if created {
 			fmt.Println("created", path)
 		} else {
@@ -40,10 +43,7 @@ func main() {
 		usage(os.Stderr)
 		os.Exit(2)
 	}
-	config, err := neolore.LoadConfig()
-	if err != nil {
-		fatal(err)
-	}
+	config := loadConfig()
 	defer config.Close()
 	program := tea.NewProgram(neolore.NewModel(config))
 	if _, err := program.Run(); err != nil {
@@ -62,7 +62,8 @@ usage:
 
 configuration:
   Uses os.UserConfigDir, normally ~/.config/neolore/init.lua on Linux.
-  init never overwrites an existing file.
+  init never overwrites an existing file. Startup installs LuaLS type
+  definitions in .lua-defs and creates .luarc.json when absent.
 
 keys:
   space    leader/menu          space s  sort menu
@@ -96,7 +97,7 @@ draft menu (Drafts with a draft selected):
 
 Set leader in init.lua to change the menu accelerator (default space).
 Use defkey()/defgroup() to extend menus or setmenu() to replace their defaults.
-See docs/keybindings.md for key notation, actions, b4, and browser examples.
+See docs/neolore_config.md for menus and key notation.
 
 theme:
   Optional semantic style groups in init.lua; subtle dark theme with orange accents by default.
@@ -111,10 +112,7 @@ func runFetch(args []string) {
 		fmt.Fprintln(os.Stderr, "usage: neolore fetch --profile LABEL")
 		os.Exit(2)
 	}
-	config, err := neolore.LoadConfig()
-	if err != nil {
-		fatal(err)
-	}
+	config := loadConfig()
 	defer config.Close()
 	profile, ok := config.Profiles[*label]
 	if !ok {
@@ -131,6 +129,17 @@ func runFetch(args []string) {
 		fatal(err)
 	}
 	fmt.Printf("%s: indexed %d new messages\n", *label, indexed)
+}
+
+func loadConfig() *neolore.Config {
+	config, err := neolore.LoadConfig()
+	if err != nil {
+		fatal(err)
+	}
+	if config.LuaDefsWarning != nil {
+		fmt.Fprintln(os.Stderr, "neolore: warning:", config.LuaDefsWarning)
+	}
+	return config
 }
 
 func fatal(err error) {

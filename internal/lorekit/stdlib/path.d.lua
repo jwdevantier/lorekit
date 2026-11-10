@@ -22,10 +22,10 @@ function path.isfile(fpath) end
 function path.isdir(fpath) end
 
 --- Joins path elements using the platform separator.
----@param fpath_elems string...
+---@param ... string
 ---@return string|nil value
 ---@return string|nil error
-function path.join(fpath_elems) end
+function path.join(...) end
 
 --- Returns the directory part of path.
 ---@param fpath string

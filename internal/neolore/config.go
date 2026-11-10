@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 
 	"lorebird.dev/lorekit/internal/lorekit"
+	"lorebird.dev/lorekit/internal/lorekit/luadefs"
 )
 
 const initTemplate = `-- Neolore configuration. Lua is evaluated with Lua 5.5 (golua).
@@ -47,6 +48,7 @@ const initTemplate = `-- Neolore configuration. Lua is evaluated with Lua 5.5 (g
 --   return sh({ "my-draft-checker" }, { stdin = ctx.raw })
 -- end, "check draft")
 
+---@type lorekit.Config
 return {
   -- Global sender identity used in the From header. Profiles inherit these
   -- values and may override either field with name/email in their profile.
@@ -162,6 +164,7 @@ type Config struct {
 	MessageHeaders []string
 	Leader         string
 	Menus          map[string]*menuNode
+	LuaDefsWarning error
 }
 
 func ConfigDir() (string, error) {
@@ -198,6 +201,30 @@ func InitConfig() (string, bool, error) {
 	return path, true, nil
 }
 
+// EnsureLuaDefinitions installs or updates the embedded LuaLS annotations for
+// the Neolore config workspace. The returned error is a non-fatal warning when
+// an existing user-managed .luarc config does not reference the generated
+// definition directory.
+func EnsureLuaDefinitions() (bool, error) {
+	dir, err := ConfigDir()
+	if err != nil {
+		return false, err
+	}
+	result, err := luadefs.Ensure(dir)
+	if err != nil {
+		return false, fmt.Errorf("install LuaLS definitions: %w", err)
+	}
+	return result.Changed, result.LuaRCWarning
+}
+
+func ensureLuaDefinitions(dir string) error {
+	result, err := luadefs.Ensure(dir)
+	if err != nil {
+		return fmt.Errorf("install LuaLS definitions: %w", err)
+	}
+	return result.LuaRCWarning
+}
+
 func LoadConfig() (*Config, error) {
 	dir, err := ConfigDir()
 	if err != nil {
@@ -211,6 +238,7 @@ func LoadConfig() (*Config, error) {
 	if _, err := os.Stat(path); err != nil {
 		return nil, fmt.Errorf("Neolore config %s is unavailable; run `neolore init` or create it: %w", path, err)
 	}
+	luaDefsWarning := ensureLuaDefinitions(dir)
 	vm := lorekit.NewLuaRuntime(os.Stdout)
 	if err := vm.LoadFile(path); err != nil {
 		vm.Close()
@@ -253,7 +281,7 @@ func LoadConfig() (*Config, error) {
 	if len(headers) == 0 {
 		headers = append([]string(nil), DefaultMessageHeaders...)
 	}
-	return &Config{Dir: dir, Path: path, Runtime: vm, Profiles: profiles, ProfileOrder: vm.ProfileOrder(), Editor: editor, Theme: theme, MessageHeaders: headers, Leader: leader, Menus: menus}, nil
+	return &Config{Dir: dir, Path: path, Runtime: vm, Profiles: profiles, ProfileOrder: vm.ProfileOrder(), Editor: editor, Theme: theme, MessageHeaders: headers, Leader: leader, Menus: menus, LuaDefsWarning: luaDefsWarning}, nil
 }
 
 func (c *Config) Close() {

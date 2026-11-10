@@ -27,7 +27,7 @@ func TestInitAndLoadConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"sender", "name", "email", "smtp", "gopass", `"show", "-o"`, "editor", "nvim", "+", "leader", "setmenu", "menu_root", "menu_drafts", "defkey", "defgroup", "actions.reply_all", "b4", "xdg-open", "theme", "popup_action_key", "message_view", "In-Reply-To", "lorefetch", "lei", "send_smtp", "msmtp", "---(OR)", "on_fetch", "on_send"} {
+	for _, want := range []string{"sender", "name", "email", "smtp", "gopass", `"show", "-o"`, "editor", "nvim", "+", "leader", "setmenu", "menu_root", "menu_drafts", "defkey", "defgroup", "actions.reply_all", "b4", "xdg-open", "theme", "popup_action_key", "message_view", "In-Reply-To", "lorefetch", "lei", "send_smtp", "msmtp", "---(OR)", "on_fetch", "on_send", "---@type lorekit.Config"} {
 		if !strings.Contains(string(data), want) {
 			t.Errorf("template missing %q", want)
 		}
@@ -135,5 +135,56 @@ func TestLoadConfigLeavesSMTPPasswordThunkLazy(t *testing.T) {
 	smtp := config.Profiles["p"].SMTP
 	if smtp == nil || smtp.Host != "smtp.example.com" || smtp.Port != 587 || smtp.Username != "test" || smtp.Password != "" {
 		t.Fatalf("smtp=%#v", smtp)
+	}
+}
+func TestLoadConfigInstallsLuaDefinitions(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	if _, _, err := InitConfig(); err != nil {
+		t.Fatal(err)
+	}
+	config, err := LoadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer config.Close()
+	if config.LuaDefsWarning != nil {
+		t.Fatalf("warning: %v", config.LuaDefsWarning)
+	}
+	dir, _ := ConfigDir()
+	for _, name := range []string{"arr.d.lua", "runtime.d.lua", "neolore.d.lua"} {
+		if _, err := os.Stat(filepath.Join(dir, ".lua-defs", name)); err != nil {
+			t.Errorf("missing LuaLS definition %s: %v", name, err)
+		}
+	}
+	data, err := os.ReadFile(filepath.Join(dir, ".luarc.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), ".lua-defs") {
+		t.Fatalf(".luarc.json = %q", data)
+	}
+}
+
+func TestLoadConfigWarnsAboutUnmanagedLuaRC(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	if _, _, err := InitConfig(); err != nil {
+		t.Fatal(err)
+	}
+	dir, _ := ConfigDir()
+	user := "{\n  \"workspace.library\": []\n}\n"
+	if err := os.WriteFile(filepath.Join(dir, ".luarc.json"), []byte(user), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	config, err := LoadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer config.Close()
+	if config.LuaDefsWarning == nil || !strings.Contains(config.LuaDefsWarning.Error(), ".lua-defs") {
+		t.Fatalf("warning = %v", config.LuaDefsWarning)
+	}
+	data, _ := os.ReadFile(filepath.Join(dir, ".luarc.json"))
+	if string(data) != user {
+		t.Fatalf("user .luarc.json overwritten: %q", data)
 	}
 }
