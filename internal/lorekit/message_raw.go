@@ -3,10 +3,13 @@ package lorekit
 import (
 	"bytes"
 	"fmt"
+	"mime"
 	"net/mail"
 	"os"
 	"path/filepath"
 	"strings"
+
+	gomessage "github.com/emersion/go-message"
 )
 
 type RawMessage struct {
@@ -32,9 +35,17 @@ func ReadRawMessage(maildir, filename string) (RawMessage, error) {
 	}
 	headers := make(map[string]string, len(headerMessage.Header))
 	for name, values := range headerMessage.Header {
-		headers[name] = strings.Join(values, ", ")
+		headers[name] = decodeHeaderText(strings.Join(values, ", "))
 	}
 	return RawMessage{Mail: parsed, Headers: headers, Filename: path}, nil
+}
+
+func decodeHeaderText(value string) string {
+	decoded, err := (&mime.WordDecoder{CharsetReader: gomessage.CharsetReader}).DecodeHeader(value)
+	if err != nil {
+		return value
+	}
+	return decoded
 }
 
 func readRawBytes(maildir, filename string) (string, []byte, error) {

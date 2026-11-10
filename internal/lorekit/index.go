@@ -232,7 +232,7 @@ func parseIndexedMessage(raw []byte) (IndexedMessage, error) {
 	}
 	defer msg.Close()
 	out.MessageID = lastMessageID(&msg.Header)
-	out.Subject = msg.Header.Get("Subject")
+	out.Subject, _ = msg.Header.Text("Subject")
 	out.ListID = strings.TrimSpace(msg.Header.Get("List-Id"))
 	out.References = strings.Join(extractIDs(msg.Header.Get("References")), " ")
 	irt := extractIDs(msg.Header.Get("In-Reply-To"))
