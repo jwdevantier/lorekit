@@ -59,7 +59,7 @@ return {
   --   action_key = { fg = "#E0963D", bold = true },
   --   popup_action_key = { underline = true }, -- inherits action_key
   --   popup = { bg = "#16191D", border = "rounded", border_fg = "#D78700" },
-  --   sidebar_selected = { bg = "#2A2F35", bold = true },
+  --   sidebar_selected = { bg = "#3A2A0C", bold = true }, -- active pane selection
   -- },
 
   -- Ordered headers shown by the floating message reader.

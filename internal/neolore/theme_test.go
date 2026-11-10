@@ -67,7 +67,6 @@ func TestFloatingWindowsUseAppBackground(t *testing.T) {
 			"scrollbar track":   styles.MessageScrollbarTrack,
 			"scrollbar thumb":   styles.MessageScrollbarThumb,
 			"thread list":       styles.ThreadList,
-			"thread selection":  styles.ThreadSelected,
 			"status":            styles.StatusBar,
 			"border":            styles.Border,
 			"popup":             styles.Popup,
@@ -90,8 +89,12 @@ func TestDefaultThemeUsesReadableOrangeContrast(t *testing.T) {
 		t.Fatalf("column-header contrast: %#v", header)
 	}
 	selected := theme.groups["thread_selected"]
-	if selected.Foreground != "#E0963D" || selected.Background != "" || selected.Bold == nil || !*selected.Bold {
+	if selected.Foreground != "#E0963D" || selected.Background != "#3A2A0C" || selected.Bold == nil || !*selected.Bold {
 		t.Fatalf("mail selection: %#v", selected)
+	}
+	sidebarSelected := theme.groups["sidebar_selected"]
+	if sidebarSelected.Foreground != "#E0963D" || sidebarSelected.Background != "#3A2A0C" || sidebarSelected.Bold == nil || !*sidebarSelected.Bold {
+		t.Fatalf("sidebar selection: %#v", sidebarSelected)
 	}
 	if theme.groups["app"].Background != "#2A2F35" {
 		t.Fatalf("app background: %#v", theme.groups["app"])

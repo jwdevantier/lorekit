@@ -873,16 +873,14 @@ func (m Model) renderSidebar(width, height int) []string {
 		case draftsRow, sentRow:
 			label = "   " + label
 		}
-		if index == m.sidebarCursor {
+		active := m.focus == sidebarPane && index == m.sidebarCursor
+		if active {
 			label = "▶" + label
 		} else {
 			label = " " + label
 		}
-		if m.focus == sidebarPane && index == m.sidebarCursor {
-			label = "[" + label + "]"
-		}
 		line := fitLine(label, width)
-		if index == m.sidebarCursor {
+		if active {
 			line = styles.SidebarSelected.Render(line)
 		} else {
 			line = styles.Sidebar.Render(line)
@@ -917,7 +915,8 @@ func (m Model) renderMail(width, height int) []string {
 		} else if row.Depth > 0 {
 			prefix += "└─ "
 		}
-		if index == m.mailCursor {
+		active := m.focus == mailPane && index == m.mailCursor
+		if active {
 			prefix = "▶" + prefix
 		} else {
 			prefix = " " + prefix
@@ -928,7 +927,7 @@ func (m Model) renderMail(width, height int) []string {
 		}
 		line := fitColumn(prefix+subject, subjectWidth) + " │ " + fitColumn(from, fromWidth) + " │ " + fitColumn(relativeTime(row.Started, m.now()), dateWidth) + " │ " + fitColumn(relativeTime(row.LastReply, m.now()), replyWidth)
 		plain := fitLine(line, width)
-		if index == m.mailCursor {
+		if active {
 			plain = styles.ThreadSelected.Render(plain)
 		} else {
 			plain = styles.ThreadList.Render(plain)

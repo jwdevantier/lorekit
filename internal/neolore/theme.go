@@ -33,6 +33,7 @@ func DefaultTheme() Theme {
 	orange := "#D78700"
 	orangeLight := "#E0963D"
 	background := "#2A2F35"
+	selectionBackground := "#3A2A0C"
 	panel := background
 	darkText := "#111315"
 	text := "#D4D8DC"
@@ -46,13 +47,13 @@ func DefaultTheme() Theme {
 		"sidebar_title":           {Foreground: orangeLight, Background: panel, Bold: boolean(true)},
 		"sidebar_profile":         {Foreground: text, Background: panel},
 		"sidebar_view":            {Foreground: subtle, Background: panel},
-		"sidebar_selected":        {Foreground: orangeLight, Bold: boolean(true)},
+		"sidebar_selected":        {Foreground: orangeLight, Background: selectionBackground, Bold: boolean(true)},
 		"thread_list":             {Foreground: text},
 		"thread_header":           {Foreground: darkText, Background: orange, Bold: boolean(true)},
 		"thread_subject":          {Foreground: text},
 		"thread_from":             {Foreground: subtle},
 		"thread_date":             {Foreground: subtle},
-		"thread_selected":         {Foreground: orangeLight, Bold: boolean(true)},
+		"thread_selected":         {Foreground: orangeLight, Background: selectionBackground, Bold: boolean(true)},
 		"status":                  {Foreground: orangeLight, Bold: boolean(true)},
 		"status_keys":             {Foreground: subtle, Background: panel},
 		"action_key":              {Foreground: orangeLight, Background: panel, Bold: boolean(true)},

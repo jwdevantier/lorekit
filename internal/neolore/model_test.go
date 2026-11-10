@@ -223,3 +223,28 @@ func TestModelUsesConfiguredProfileOrder(t *testing.T) {
 		t.Fatalf("active profile=%q want %q", m.activeProfile, want[0])
 	}
 }
+
+func TestActivePaneShowsOnlyActiveSelection(t *testing.T) {
+	m := testModel(t)
+	sidebar := m.renderSidebar(30, 10)
+	mail := m.renderMail(80, 10)
+	if !strings.Contains(sidebar[1], "▶") {
+		t.Fatal("sidebar cursor is not marked while the sidebar is active")
+	}
+	if strings.Contains(sidebar[1], "[▶") {
+		t.Fatal("sidebar still uses bracket focus markers")
+	}
+	if strings.Contains(mail[1], "▶") {
+		t.Fatal("mail cursor is marked while the sidebar is active")
+	}
+
+	m.focus = mailPane
+	sidebar = m.renderSidebar(30, 10)
+	mail = m.renderMail(80, 10)
+	if strings.Contains(sidebar[1], "▶") {
+		t.Fatal("sidebar cursor is still marked while the mail pane is active")
+	}
+	if !strings.Contains(mail[1], "▶") {
+		t.Fatal("mail cursor is not marked while the mail pane is active")
+	}
+}
