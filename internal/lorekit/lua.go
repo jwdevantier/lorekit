@@ -287,7 +287,9 @@ func (vm *LuaRuntime) ResolveProfile(label string) (ResolvedProfile, error) {
 	if err != nil {
 		return ResolvedProfile{}, err
 	}
-	global, _ := vm.config.Get(rt.StringValue("user")).TryTable()
+	// Neolore names the global identity table "sender"; this intentionally
+	// replaces Lorebird's historical "user" key.
+	global, _ := vm.config.Get(rt.StringValue("sender")).TryTable()
 	name, email := stringField(profile, "name"), stringField(profile, "email")
 	if name == "" && global != nil {
 		name = stringField(global, "name")

@@ -35,7 +35,7 @@ func TestLuaConfigResolutionParity(t *testing.T) {
 	vm := NewLuaRuntime(nil)
 	defer vm.Close()
 	if err := vm.Load(`return {
-  user = { name = "Global User", email = "global@example.com" },
+  sender = { name = "Global User", email = "global@example.com" },
   profiles = {
     ["local"] = { name = "Local User", email = "local@example.com", maildir = "/tmp/local", views = {{label="patches",query="subject:[PATCH]"}}, smtp = {host="smtp.example.com",username="me@example.com",password="eval:printf secret",starttls=true} },
     inherited = { maildir = "/tmp/inherited", views = {{label="inbox",query="date:1w.."}} },
@@ -204,7 +204,7 @@ func TestLuaConfigFileScalarsAndHookPresence(t *testing.T) {
   theme = "dark",
   ui_scale = 2,
   margin_column = 80,
-  user = { name = "User", email = "user@example.com" },
+  sender = { name = "User", email = "user@example.com" },
   profiles = {
     p = {
       maildir = "/tmp/p",

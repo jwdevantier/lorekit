@@ -48,8 +48,16 @@ const initTemplate = `-- Neolore configuration. Lua is evaluated with Lua 5.5 (g
 -- end, "check draft")
 
 return {
+  -- Global sender identity used in the From header. Profiles inherit these
+  -- values and may override either field with name/email in their profile.
+  -- If omitted entirely, replies fall back to "Anonymous <unknown@localhost>".
+  sender = {
+    name = "Your Name",
+    email = "you@example.com",
+  },
+
   -- External editor used for composing and editing drafts.
-  -- editor = { "nvim" },
+  -- editor = { "nvim", "+" }, -- "+" places the cursor at the end of the draft
   -- editor = { "code", "--wait" },
   -- leader = "space", -- which-key/message-action accelerator
 
@@ -70,15 +78,32 @@ return {
   profiles = {
     -- ["kernel-mm"] = {
     --   maildir = "/tmp/mail",
+    --
+    --   -- Optional per-profile sender override; inherits sender.* otherwise.
+    --   -- name = "Your Name",
+    --   -- email = "you@example.com",
+    --
     --   views = {
     --     { label = "last week", query = "date:1w.." },
     --     { label = "xarray", query = "dfn:lib/xarray.c" },
     --   },
     --
-    --   -- Fetch through Lorekit, or call an external program with sh().
+    --   -- Fetch through Lorekit's built-in public-inbox client.
     --   on_fetch = function(profile, maildir)
     --     local result = lorefetch(maildir,
     --       "l:linux-mm AND rt:12.month.ago..now")
+    --     return result.ok
+    --   end,
+    --
+    --   -- ---(OR) external fetcher (lei) ---
+    --   on_fetch = function(profile, maildir)
+    --     local result = sh({
+    --       "lei", "q",
+    --       "-I", "https://lore.kernel.org/all",
+    --       "-t", "-a", -- full threads; augment the maildir
+    --       "-o", maildir,
+    --       "l:linux-mm AND rt:12.month.ago..now",
+    --     })
     --     return result.ok
     --   end,
     --
@@ -93,12 +118,14 @@ return {
 
   -- on_send has a global fallback; profiles may override it.
   -- Return true only after delivery.
+  --
+  -- Built-in SMTP:
   -- on_send = function(profile, mail)
   --   local result = send_smtp(mail_to_rfc2822(mail))
   --   return result.ok
   -- end,
-
-  -- External MTA alternative:
+  --
+  -- ---(OR) external MTA (msmtp) ---
   -- on_send = function(profile, mail)
   --   local result = sh({ "msmtp", "-t" },
   --     { stdin = mail_to_rfc2822(mail) })

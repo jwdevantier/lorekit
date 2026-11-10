@@ -27,7 +27,7 @@ func TestInitAndLoadConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"editor", "leader", "setmenu", "menu_root", "menu_drafts", "defkey", "defgroup", "actions.reply_all", "b4", "xdg-open", "theme", "popup_action_key", "message_view", "In-Reply-To", "lorefetch", "send_smtp", "on_fetch", "on_send"} {
+	for _, want := range []string{"sender", "name", "email", "editor", "nvim", "+", "leader", "setmenu", "menu_root", "menu_drafts", "defkey", "defgroup", "actions.reply_all", "b4", "xdg-open", "theme", "popup_action_key", "message_view", "In-Reply-To", "lorefetch", "lei", "send_smtp", "msmtp", "---(OR)", "on_fetch", "on_send"} {
 		if !strings.Contains(string(data), want) {
 			t.Errorf("template missing %q", want)
 		}
