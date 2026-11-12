@@ -37,8 +37,9 @@ local result = sh({ "b4", "am", ctx.id }, { cwd = "/home/me/src/linux" })
 * `interactive` - Attach terminal stdin and mirror stderr to the terminal while
   retaining it in the result. Stdout remains captured and is not displayed, so
   credential helpers can safely return secrets. Explicit `stdin`/`stdin_file`
-  takes precedence over terminal input. Requires an active terminal handoff;
-  neolore provides one for the complete send operation.
+  takes precedence over terminal input. The Lua worker sends each interactive
+  command to the frontend, which performs a scoped terminal handoff and restores
+  neolore before continuing the Lua job.
 
 For example, this lets GPG discover the TTY and display its pinentry prompt:
 
@@ -262,8 +263,9 @@ The path and raw contents are captured before the action starts.
 * `{ ok = true, status = "..." }` - Success with custom status text.
 * `actions.some_action(ctx)` - Run a built-in action.
 
-Custom actions run in the background and do not take over the terminal. Use the
-configured `editor` for interactive programs.
+Custom actions run in the background. `sh(..., { interactive = true })` can
+request a scoped terminal handoff for credential prompts and similar helpers.
+Stdout remains captured, so use the configured `editor` for full-screen programs.
 
 Lua errors are reported as failed actions. Custom actions do not refresh the
 mail view automatically; press `R` after changing maildir contents.

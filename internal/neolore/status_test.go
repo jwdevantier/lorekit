@@ -1,6 +1,7 @@
 package neolore
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -8,26 +9,27 @@ import (
 )
 
 func TestStatusEventReachesStatusBar(t *testing.T) {
+	root := t.TempDir()
 	vm := lorekit.NewLuaRuntime(nil)
-	defer vm.Close()
-	if err := vm.Load(`return {profiles={p={maildir="/tmp",on_fetch=function()
+	if err := vm.Load(`return {profiles={p={maildir="` + root + `",on_fetch=function()
 		status("fetching qemu-devel")
 		event("status", { text = "second message" })
 		return true
 	end}}}`); err != nil {
 		t.Fatal(err)
 	}
+	worker := startTestLuaWorker(t, vm)
 	m := NewModel(&Config{
-		Runtime:  vm,
-		Profiles: map[string]lorekit.ResolvedProfile{"p": {Label: "p", Maildir: "/tmp"}},
+		Runtime:  worker,
+		Profiles: map[string]lorekit.ResolvedProfile{"p": {Label: "p", Maildir: root}},
 		Editor:   []string{"vi"},
 	})
-	if ok, err := vm.CallOnFetch("p", "/tmp"); err != nil || !ok {
-		t.Fatalf("on_fetch: ok=%v err=%v", ok, err)
+	if _, err := worker.FetchAndIndex(context.Background(), "p", root, nil); err != nil {
+		t.Fatalf("on_fetch: %v", err)
 	}
 	for _, want := range []string{"fetching qemu-devel", "second message"} {
-		text := <-m.statusQueue
-		updated, _ := m.Update(statusEventMsg{text: text})
+		event := <-worker.Events()
+		updated, _ := m.Update(luaEventMsg{event: event})
 		m = updated.(Model)
 		if m.status != want {
 			t.Fatalf("status=%q want %q", m.status, want)

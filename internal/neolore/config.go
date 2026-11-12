@@ -163,7 +163,7 @@ var DefaultMessageHeaders = []string{"From", "To", "Cc", "Subject", "Date", "Mes
 type Config struct {
 	Dir            string
 	Path           string
-	Runtime        *lorekit.LuaRuntime
+	Runtime        *lorekit.LuaWorker
 	Profiles       map[string]lorekit.ResolvedProfile
 	ProfileOrder   []string
 	Editor         []string
@@ -288,7 +288,8 @@ func LoadConfig() (*Config, error) {
 	if len(headers) == 0 {
 		headers = append([]string(nil), DefaultMessageHeaders...)
 	}
-	return &Config{Dir: dir, Path: path, Runtime: vm, Profiles: profiles, ProfileOrder: vm.ProfileOrder(), Editor: editor, Theme: theme, MessageHeaders: headers, Leader: leader, Menus: menus, LuaDefsWarning: luaDefsWarning}, nil
+	profileOrder := vm.ProfileOrder()
+	return &Config{Dir: dir, Path: path, Runtime: lorekit.NewLuaWorker(vm), Profiles: profiles, ProfileOrder: profileOrder, Editor: editor, Theme: theme, MessageHeaders: headers, Leader: leader, Menus: menus, LuaDefsWarning: luaDefsWarning}, nil
 }
 
 func (c *Config) Close() {

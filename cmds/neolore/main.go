@@ -2,11 +2,13 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"flag"
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -119,16 +121,61 @@ func runFetch(args []string) {
 		fatal(fmt.Errorf("unknown profile %q", *label))
 	}
 	lastPhase := ""
-	indexed, err := config.Runtime.FetchAndIndex(context.Background(), *label, profile.Maildir, func(progress lorekit.Progress) {
-		if progress.Note != lastPhase {
-			lastPhase = progress.Note
-			fmt.Fprintln(os.Stderr, "fetch:", lastPhase)
-		}
-	})
-	if err != nil {
-		fatal(err)
+	type fetchResult struct {
+		indexed int
+		err     error
 	}
-	fmt.Printf("%s: indexed %d new messages\n", *label, indexed)
+	done := make(chan fetchResult, 1)
+	go func() {
+		indexed, err := config.Runtime.FetchAndIndex(context.Background(), *label, profile.Maildir, func(progress lorekit.Progress) {
+			if progress.Note != lastPhase {
+				lastPhase = progress.Note
+				fmt.Fprintln(os.Stderr, "fetch:", lastPhase)
+			}
+		})
+		done <- fetchResult{indexed: indexed, err: err}
+	}()
+
+	execs := config.Runtime.ExecRequests()
+	for {
+		select {
+		case request, ok := <-execs:
+			if !ok {
+				execs = nil
+				continue
+			}
+			runLocalInteractive(request)
+		case result := <-done:
+			if result.err != nil {
+				fatal(result.err)
+			}
+			fmt.Printf("%s: indexed %d new messages\n", *label, result.indexed)
+			return
+		}
+	}
+}
+
+// runLocalInteractive is the non-TUI frontend for Lua's interactive sh(). It
+// uses the process terminal directly while retaining stdout for secrets.
+func runLocalInteractive(request lorekit.ExecRequest) {
+	command := request.Command
+	var stdout, stderr bytes.Buffer
+	command.Stdout = &stdout
+	if command.Stdin == nil {
+		command.Stdin = os.Stdin
+	}
+	command.Stderr = io.MultiWriter(&stderr, os.Stderr)
+	err := command.Run()
+	result := lorekit.ExecResult{Stdout: stdout.String(), Stderr: stderr.String()}
+	if err != nil {
+		result.ExitCode = -1
+		if exit, ok := err.(*exec.ExitError); ok {
+			result.ExitCode = exit.ExitCode()
+		} else {
+			result.Stderr += "sh: " + err.Error()
+		}
+	}
+	request.Reply <- result
 }
 
 func loadConfig() *neolore.Config {

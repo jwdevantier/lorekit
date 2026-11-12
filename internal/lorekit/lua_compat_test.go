@@ -2,7 +2,9 @@ package lorekit
 
 import (
 	"bytes"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strconv"
@@ -128,22 +130,26 @@ func TestLuaSHParity(t *testing.T) {
 	t.Run("interactive_terminal", func(t *testing.T) {
 		vm := luaForHook(t, `local r=sh({"sh","-c","IFS= read -r secret; printf 'unlock prompt\\n' >&2; printf '%s' \"$secret\""},{interactive=true}); return r.ok and r.stdout=="terminal secret" and r.stderr=="unlock prompt\n"`)
 		var terminalStderr bytes.Buffer
-		err := vm.RunWithTerminal(Terminal{Stdin: strings.NewReader("terminal secret\n"), Stderr: &terminalStderr}, func() error {
-			ok, err := vm.CallOnFetch("test", "/tmp/test")
-			if err == nil && !ok {
-				t.Fatal("interactive sh returned an unexpected result")
+		vm.interactive = func(command *exec.Cmd) ExecResult {
+			var stdout, stderr bytes.Buffer
+			command.Stdin = strings.NewReader("terminal secret\n")
+			command.Stdout = &stdout
+			command.Stderr = io.MultiWriter(&stderr, &terminalStderr)
+			if err := command.Run(); err != nil {
+				return ExecResult{ExitCode: -1, Stderr: err.Error()}
 			}
-			return err
-		})
-		if err != nil {
-			t.Fatal(err)
+			return ExecResult{Stdout: stdout.String(), Stderr: stderr.String()}
+		}
+		ok, err := vm.CallOnFetch("test", "/tmp/test")
+		if err != nil || !ok {
+			t.Fatalf("interactive sh: ok=%v err=%v", ok, err)
 		}
 		if terminalStderr.String() != "unlock prompt\n" {
 			t.Fatalf("terminal stderr = %q", terminalStderr.String())
 		}
 	})
 	t.Run("interactive_without_terminal", func(t *testing.T) {
-		assertLuaHook(t, `local r=sh({"sh","-c","exit 99"},{interactive=true}); return not r.ok and r.exit_code==-1 and r.stderr:find("active terminal handoff",1,true)~=nil`)
+		assertLuaHook(t, `local r=sh({"sh","-c","exit 99"},{interactive=true}); return not r.ok and r.exit_code==-1 and r.stderr:find("interactive frontend",1,true)~=nil`)
 	})
 }
 

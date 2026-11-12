@@ -89,6 +89,7 @@ lorekit/
 │   ├── mail.go            # Mail type, reply/RFC 2822, drafts, Sent, envelope
 │   ├── smtp.go            # go-smtp delivery, STARTTLS/TLS, SASL, password cmds
 │   ├── lua.go             # GoLua VM, config profiles/views/hooks, builtins
+│   ├── lua_worker.go      # single-owner goroutine, CSP jobs/events/exec requests
 │   ├── luadefs/           # embedded LuaLS annotations + installer
 │   ├── workflow.go        # on_fetch → conditional indexing workflow
 │   └── config.go          # XDG config paths, `.lorekit` state paths
@@ -217,6 +218,14 @@ and menu API. `LoadConfig` installs them into `<config>/neolore/.lua-defs` when
 missing or stale and creates `.luarc.json` when no LuaLS config exists. Existing
 user-managed `.luarc.json`/`.luarc.jsonc` files are not overwritten; a warning
 reports when they do not reference `.lua-defs`.
+
+After synchronous configuration loading, Neolore transfers the VM to
+`LuaWorker`. Its goroutine is the sole VM owner; fetch/reply/send/menu jobs use
+typed request and buffered reply channels. Status/progress events are
+asynchronous, and interactive `sh()` commands are executed by the frontend
+through a reliable request channel. In the TUI each such command gets its own
+short `tea.Exec` terminal handoff, after which the UI returns while the Lua job
+continues in the background.
 
 The Go runtime mirrors Lorebird's Lua surface:
 

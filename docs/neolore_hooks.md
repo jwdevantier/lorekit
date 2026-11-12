@@ -109,13 +109,12 @@ and neolore falls back to its built-in SMTP delivery. A hook that pipes to an
 external MTA, writes a file, or otherwise never uses SMTP does not run the
 password function at all.
 
-In the TUI, the complete send operation runs through Bubble Tea's terminal
-handoff. Neolore leaves the alternate screen and restores normal terminal input
-before running `on_send`. Pass `{ interactive = true }` to `sh()` for an
-interactive secret-store command. This attaches terminal stdin and mirrors
-stderr, allowing `gopass`/GPG pinentry to discover and use the TTY, while stdout
-remains captured so the password is not displayed. The neolore screen returns
-when delivery finishes or fails.
+Pass `{ interactive = true }` to `sh()` for an interactive secret-store
+command. The Lua worker asks the TUI to run that command through a scoped
+Bubble Tea terminal handoff. Terminal stdin and mirrored stderr allow
+`gopass`/GPG pinentry to discover and use the TTY, while stdout remains captured
+so the password is not displayed. When the command exits, neolore's screen
+returns immediately and the worker continues SMTP delivery in the background.
 
 Built-in SMTP:
 

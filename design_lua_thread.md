@@ -1,7 +1,23 @@
 # Lua and mail worker protocol
 
-Status: design proposal, revised after review
+Status: design proposal, revised after review; initial Lua worker implemented
 Scope: `internal/neolore` (TUI), `internal/lorekit` (Lua runtime and workflows)
+
+## Implemented subset
+
+`LuaWorker` now owns the configured VM on one goroutine. Typed jobs for
+fetch/reply/send/menu actions use a request channel and per-job buffered reply
+channels. Correlated status/progress events are asynchronous and best-effort.
+Interactive `sh()` uses a reliable exec-request channel: neolore runs exactly
+one subprocess through `tea.Exec`, replies with captured output, restores its
+screen, and lets the Lua job continue in the background. The non-TUI fetch
+command services the same exec channel using the process terminal.
+
+Configuration still runs before ownership transfers to the worker. The second
+mail/data worker, generic envelopes/JSON tracing, futures, and general job
+cancellation remain future work. Worker shutdown interrupts
+pending interactive requests but does not preempt Lua hooks or ordinary child
+processes.
 
 ## 1. Problem and goals
 

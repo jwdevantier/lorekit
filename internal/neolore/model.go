@@ -73,6 +73,18 @@ type statusEventMsg struct {
 	text string
 }
 
+type luaEventMsg struct {
+	event lorekit.LuaEvent
+}
+
+type luaExecRequestMsg struct {
+	request lorekit.ExecRequest
+}
+
+type interactiveExecFinishedMsg struct {
+	err error
+}
+
 type fetchFinishedMsg struct {
 	request int
 	label   string
@@ -127,7 +139,6 @@ type Model struct {
 	baseRoots    []*lorekit.ThreadNode
 	threadCache  map[string]*profileCacheEntry
 	fetchQueue   chan fetchProgressMsg
-	statusQueue  chan string
 	searchActive bool
 	searchHelp   bool
 	searchInput  string
@@ -155,18 +166,8 @@ func NewModel(config *Config) Model {
 	m := Model{
 		config: config, theme: theme, leader: config.Leader, width: 100, height: 30, now: time.Now, menus: menus,
 		sidebar: true, profiles: config.Profiles, sortMode: SortLastReply,
-		collapsed: make(map[*lorekit.ThreadNode]bool), draftPaths: make(map[*lorekit.ThreadNode]string), threadCache: make(map[string]*profileCacheEntry), fetchQueue: make(chan fetchProgressMsg, 32), statusQueue: make(chan string, 32),
+		collapsed: make(map[*lorekit.ThreadNode]bool), draftPaths: make(map[*lorekit.ThreadNode]string), threadCache: make(map[string]*profileCacheEntry), fetchQueue: make(chan fetchProgressMsg, 32),
 		status: "Ctrl+B sidebar · Tab pane · ? help",
-	}
-	if config.Runtime != nil {
-		config.Runtime.SetEventSink(func(event lorekit.Event) {
-			if text := statusText(event); text != "" {
-				select {
-				case m.statusQueue <- text:
-				default:
-				}
-			}
-		})
 	}
 	order := config.ProfileOrder
 	if len(order) == 0 && config.Runtime != nil {
@@ -204,19 +205,34 @@ func NewModel(config *Config) Model {
 }
 
 func (m Model) Init() tea.Cmd {
+	subscriptions := []tea.Cmd{m.waitLuaEvent, m.waitExec, m.waitFetchProgress}
 	if len(m.profiles) == 0 {
-		return m.waitStatus
+		return tea.Batch(subscriptions...)
 	}
 	label := m.entries[0].profile
-	return tea.Batch(m.load(label, "", label, false, m.request), m.waitFetchProgress, m.waitStatus)
+	return tea.Batch(m.load(label, "", label, false, m.request), tea.Batch(subscriptions...))
 }
 
-func (m Model) waitStatus() tea.Msg {
-	text, ok := <-m.statusQueue
+func (m Model) waitLuaEvent() tea.Msg {
+	if m.config == nil || m.config.Runtime == nil {
+		return nil
+	}
+	event, ok := <-m.config.Runtime.Events()
 	if !ok {
 		return nil
 	}
-	return statusEventMsg{text: text}
+	return luaEventMsg{event: event}
+}
+
+func (m Model) waitExec() tea.Msg {
+	if m.config == nil || m.config.Runtime == nil {
+		return nil
+	}
+	request, ok := <-m.config.Runtime.ExecRequests()
+	if !ok {
+		return nil
+	}
+	return luaExecRequestMsg{request: request}
 }
 
 func statusText(event lorekit.Event) string {
@@ -308,9 +324,23 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		return m, nil
+	case luaEventMsg:
+		if msg.event.Event != nil {
+			if text := statusText(*msg.event.Event); text != "" {
+				m.status = text
+			}
+		}
+		return m, m.waitLuaEvent
 	case statusEventMsg:
 		m.status = msg.text
-		return m, m.waitStatus
+		return m, m.waitLuaEvent
+	case luaExecRequestMsg:
+		return m, tea.Batch(m.waitExec, execInteractive(msg.request))
+	case interactiveExecFinishedMsg:
+		if msg.err != nil {
+			m.status = "terminal: " + msg.err.Error()
+		}
+		return m, nil
 	case whichKeyActionFinishedMsg:
 		m.loading = false
 		if msg.err != nil {

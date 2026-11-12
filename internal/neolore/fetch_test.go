@@ -20,7 +20,6 @@ func TestFetchActionRunsLuaIndexesAndReloads(t *testing.T) {
 		t.Fatal(err)
 	}
 	vm := lorekit.NewLuaRuntime(nil)
-	defer vm.Close()
 	if err := vm.Load(`return {profiles={test={maildir="` + root + `",on_fetch=function() return true end}}}`); err != nil {
 		t.Fatal(err)
 	}
@@ -28,7 +27,7 @@ func TestFetchActionRunsLuaIndexesAndReloads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := NewModel(&Config{Runtime: vm, Profiles: profiles, Editor: []string{"true"}})
+	m := NewModel(&Config{Runtime: startTestLuaWorker(t, vm), Profiles: profiles, Editor: []string{"true"}})
 	m.loading = false
 	m.activeProfile = "test"
 	updated, cmd := m.startFetch()

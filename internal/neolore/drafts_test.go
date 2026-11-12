@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"lorebird.dev/lorekit/internal/lorekit"
 )
@@ -34,7 +35,6 @@ func draftActionModel(t *testing.T) (Model, string) {
 func installDraftSendHook(t *testing.T, m *Model, succeed bool) {
 	t.Helper()
 	runtime := lorekit.NewLuaRuntime(nil)
-	t.Cleanup(runtime.Close)
 	result := "true"
 	if !succeed {
 		result = "false"
@@ -46,7 +46,7 @@ func installDraftSendHook(t *testing.T, m *Model, succeed bool) {
 	if err := runtime.Load(source); err != nil {
 		t.Fatal(err)
 	}
-	m.config.Runtime = runtime
+	m.config.Runtime = startTestLuaWorker(t, runtime)
 }
 
 func TestDraftMenuOnlyForSelectedDraft(t *testing.T) {
@@ -141,8 +141,7 @@ func TestSendDraftSuccess(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("send returned no command")
 	}
-	command := &draftSendCommand{path: path, profile: m.activeProfile, runtime: m.config.Runtime}
-	msg := draftSendFinishedMsg{request: m.request, path: path, err: command.Run()}
+	msg := cmd().(draftSendFinishedMsg)
 	if msg.err != nil {
 		t.Fatal(msg.err)
 	}
@@ -174,10 +173,9 @@ func TestSendDraftSuccess(t *testing.T) {
 	}
 }
 
-func TestDraftSendCommandHandsTerminalToInteractiveSH(t *testing.T) {
+func TestInteractiveSHUsesScopedExecRequest(t *testing.T) {
 	m, path := draftActionModel(t)
 	runtime := lorekit.NewLuaRuntime(nil)
-	t.Cleanup(runtime.Close)
 	source := `return {profiles={test={maildir=` + strconv.Quote(m.profiles[m.activeProfile].Maildir) + `}},on_send=function()
 		local result = sh({"sh", "-c", "IFS= read -r secret; printf 'unlock prompt\\n' >&2; printf '%s' \"$secret\""}, {interactive=true})
 		if not result.ok or result.stdout ~= "terminal secret" then error(result.stderr) end
@@ -186,12 +184,31 @@ func TestDraftSendCommandHandsTerminalToInteractiveSH(t *testing.T) {
 	if err := runtime.Load(source); err != nil {
 		t.Fatal(err)
 	}
-	command := &draftSendCommand{path: path, profile: m.activeProfile, runtime: runtime}
+	worker := startTestLuaWorker(t, runtime)
+	done := make(chan error, 1)
+	go func() { done <- sendDraft(path, m.activeProfile, worker) }()
+
+	var request lorekit.ExecRequest
+	select {
+	case request = <-worker.ExecRequests():
+	case err := <-done:
+		t.Fatalf("send finished without an exec request: %v", err)
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for interactive exec request")
+	}
+	command := &interactiveExecCommand{command: request.Command}
 	command.SetStdin(strings.NewReader("terminal secret\n"))
 	var terminalStderr bytes.Buffer
 	command.SetStderr(&terminalStderr)
-	if err := command.Run(); err != nil {
-		t.Fatal(err)
+	err := command.Run()
+	request.Reply <- command.result(err)
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("send did not resume after interactive exec result")
 	}
 	if terminalStderr.String() != "unlock prompt\n" {
 		t.Fatalf("terminal stderr = %q", terminalStderr.String())
@@ -206,8 +223,7 @@ func TestSendDraftFailureRetainsDraft(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("send returned no command")
 	}
-	command := &draftSendCommand{path: path, profile: m.activeProfile, runtime: m.config.Runtime}
-	msg := draftSendFinishedMsg{request: m.request, path: path, err: command.Run()}
+	msg := cmd().(draftSendFinishedMsg)
 	if msg.err == nil {
 		t.Fatal("failed send returned no error")
 	}

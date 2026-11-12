@@ -12,7 +12,6 @@ import (
 func installMenuConfig(t *testing.T, m *Model, source string) {
 	t.Helper()
 	runtime := lorekit.NewLuaRuntime(nil)
-	t.Cleanup(runtime.Close)
 	if err := runtime.Load(source); err != nil {
 		t.Fatal(err)
 	}
@@ -20,7 +19,7 @@ func installMenuConfig(t *testing.T, m *Model, source string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m.config.Runtime = runtime
+	m.config.Runtime = startTestLuaWorker(t, runtime)
 	m.config.Menus = menus
 	m.menus = menus
 }

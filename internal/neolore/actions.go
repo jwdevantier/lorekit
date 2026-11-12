@@ -32,7 +32,7 @@ type draftRequest struct {
 	label   string
 	profile lorekit.ResolvedProfile
 	message lorekit.ThreadMessage
-	runtime *lorekit.LuaRuntime
+	runtime *lorekit.LuaWorker
 }
 
 // draftCreatedMsg reports the outcome of a draft creation command.
@@ -44,8 +44,8 @@ type draftCreatedMsg struct {
 }
 
 // buildDraft writes a reply or forward draft and returns its path. It runs on a
-// tea.Cmd goroutine because on_reply executes Lua: the runtime has a single
-// owner, so the Update goroutine must never call into it (see LuaRuntime).
+// tea.Cmd goroutine because on_reply submits a job to the Lua worker and waits
+// for its reply; the Bubble Tea Update goroutine must never block on that reply.
 func buildDraft(req draftRequest) (string, error) {
 	profile := req.profile
 	raw, err := lorekit.ReadRawMessage(profile.Maildir, req.message.Filename)

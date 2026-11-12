@@ -12,6 +12,13 @@ import (
 	"lorebird.dev/lorekit/internal/lorekit"
 )
 
+func startTestLuaWorker(t *testing.T, runtime *lorekit.LuaRuntime) *lorekit.LuaWorker {
+	t.Helper()
+	worker := lorekit.NewLuaWorker(runtime)
+	t.Cleanup(worker.Close)
+	return worker
+}
+
 func testModel(t *testing.T) Model {
 	t.Helper()
 	config := &Config{Profiles: map[string]lorekit.ResolvedProfile{

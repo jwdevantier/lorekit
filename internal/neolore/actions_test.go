@@ -156,14 +156,13 @@ func TestConfigurableLeader(t *testing.T) {
 func installReplyHook(t *testing.T, m *Model, body string) {
 	t.Helper()
 	runtime := lorekit.NewLuaRuntime(nil)
-	t.Cleanup(runtime.Close)
 	source := `return {profiles={test={maildir=` + strconv.Quote(m.profiles[m.activeProfile].Maildir) + `}},on_reply=function(profile, parent, mail)
 ` + body + `
 	end}`
 	if err := runtime.Load(source); err != nil {
 		t.Fatal(err)
 	}
-	m.config.Runtime = runtime
+	m.config.Runtime = startTestLuaWorker(t, runtime)
 }
 
 func TestReplyRunsOnReplyHookBeforeSavingDraft(t *testing.T) {

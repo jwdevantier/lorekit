@@ -51,14 +51,19 @@ type Event struct {
 // EventSink receives events emitted by Lua's event()/status() builtins.
 type EventSink func(Event)
 
-// Terminal contains the streams temporarily handed to Lua builtins by an
-// interactive front end. Stdout is deliberately absent: interactive sh()
-// commands keep capturing stdout so credential helpers can return secrets
-// without printing them.
-type Terminal struct {
-	Stdin  io.Reader
-	Stderr io.Writer
+// ExecResult is the captured result of an interactive command executed by a
+// frontend. Stdout remains captured so credential helpers can return secrets
+// without displaying them.
+type ExecResult struct {
+	Stdout   string
+	Stderr   string
+	ExitCode int
 }
+
+// InteractiveExecutor transfers ownership of cmd to a frontend until it
+// returns. The Lua worker installs an executor backed by channels; direct Lua
+// users may leave it nil, in which case interactive sh() fails immediately.
+type InteractiveExecutor func(cmd *exec.Cmd) ExecResult
 
 // LuaRuntime owns one goLua state. goLua is not goroutine-safe and the design
 // gives the VM exactly one owner: every top-level Go->Lua entry point
@@ -72,9 +77,10 @@ type Terminal struct {
 // returns an error instead of blocking the caller. Callers that legitimately
 // want to run something else meanwhile must not be calling into the VM at all.
 //
-// Consequence for the TUI: only tea.Cmd goroutines may call into LuaRuntime,
-// and at most one of them at a time (internal/neolore serialises them with the
-// Model.loading gate). Bubble Tea's Update goroutine must never call into it.
+// Consequence for frontends: direct calls are suitable for synchronous CLI
+// setup and tests. Neolore transfers the configured runtime to LuaWorker before
+// starting the UI; after that transfer, all VM entry goes through the worker's
+// job channel and Bubble Tea never touches LuaRuntime directly.
 type LuaRuntime struct {
 	r              *rt.Runtime
 	inCall         atomic.Bool
@@ -82,7 +88,7 @@ type LuaRuntime struct {
 	config         *rt.Table
 	smtp           SMTPConfig
 	stdout         io.Writer
-	terminal       *Terminal
+	interactive    InteractiveExecutor
 	progress       ProgressSink
 	events         EventSink
 	tempFiles      []string
@@ -107,16 +113,6 @@ func NewLuaRuntime(stdout io.Writer) *LuaRuntime {
 	vm.installBuiltins()
 	vm.installMenuBuiltins()
 	return vm
-}
-
-// RunWithTerminal makes terminal streams available to sh(...,
-// {interactive=true}) for the duration of run. Front ends must release their
-// own raw input handling and alternate screen before calling this method.
-func (vm *LuaRuntime) RunWithTerminal(terminal Terminal, run func() error) error {
-	previous := vm.terminal
-	vm.terminal = &terminal
-	defer func() { vm.terminal = previous }()
-	return run()
 }
 
 func (vm *LuaRuntime) Close() {
@@ -858,10 +854,7 @@ func (vm *LuaRuntime) shBuiltin(t *rt.Thread, c *rt.GoCont) (rt.Cont, error) {
 		}))), nil
 	}
 	cmd := exec.Command(args[0], args[1:]...)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	interactive := false
-	hasStdin := false
 	if len(c.Etc()) > 0 {
 		if options, ok := c.Etc()[0].TryTable(); ok {
 			if cwd, ok := options.Get(rt.StringValue("cwd")).TryString(); ok {
@@ -873,10 +866,8 @@ func (vm *LuaRuntime) shBuiltin(t *rt.Thread, c *rt.GoCont) (rt.Cont, error) {
 			stdinValue := options.Get(rt.StringValue("stdin"))
 			stdinFileValue := options.Get(rt.StringValue("stdin_file"))
 			if stdin, ok := stdinValue.TryString(); ok {
-				hasStdin = true
 				cmd.Stdin = strings.NewReader(stdin)
 			} else if stdinFile, ok := stdinFileValue.TryString(); ok {
-				hasStdin = true
 				file, err := os.Open(stdinFile)
 				if err != nil {
 					return c.PushingNext(t.Runtime, rt.TableValue(resultTable(map[string]rt.Value{
@@ -904,19 +895,20 @@ func (vm *LuaRuntime) shBuiltin(t *rt.Thread, c *rt.GoCont) (rt.Cont, error) {
 		}
 	}
 	if interactive {
-		if vm.terminal == nil {
+		if vm.interactive == nil {
 			return c.PushingNext(t.Runtime, rt.TableValue(resultTable(map[string]rt.Value{
 				"ok": rt.BoolValue(false), "exit_code": rt.IntValue(-1), "stdout": rt.StringValue(""),
-				"stderr": rt.StringValue("sh: interactive mode requires an active terminal handoff"),
+				"stderr": rt.StringValue("sh: interactive mode requires an interactive frontend"),
 			}))), nil
 		}
-		if !hasStdin && vm.terminal.Stdin != nil {
-			cmd.Stdin = vm.terminal.Stdin
-		}
-		if vm.terminal.Stderr != nil {
-			cmd.Stderr = io.MultiWriter(&stderr, vm.terminal.Stderr)
-		}
+		result := vm.interactive(cmd)
+		return c.PushingNext(t.Runtime, rt.TableValue(resultTable(map[string]rt.Value{
+			"ok": rt.BoolValue(result.ExitCode == 0), "exit_code": rt.IntValue(int64(result.ExitCode)),
+			"stdout": rt.StringValue(result.Stdout), "stderr": rt.StringValue(result.Stderr),
+		}))), nil
 	}
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err = cmd.Run()
 	code := 0
 	if err != nil {
