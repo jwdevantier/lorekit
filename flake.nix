@@ -32,6 +32,7 @@
             vendorHash = "sha256-qWDAqPWVwES2plgbHfxhQ7JbUIUE1ENRfvxPhU0+nvE=";
             subPackages = [
               "cmds/lorekit"
+              "cmds/lorekit-mail"
               "cmds/neolore"
             ];
             env.CGO_ENABLED = "0";
