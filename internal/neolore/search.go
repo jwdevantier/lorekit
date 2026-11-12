@@ -11,6 +11,16 @@ import (
 
 const searchDebounce = 180 * time.Millisecond
 
+// beginSearch opens the live search panel. An open reader is dismissed so the
+// panel and filtered results are visible.
+func (m Model) beginSearch() (tea.Model, tea.Cmd) {
+	m.reader = nil
+	m.searchActive = true
+	m.searchError = ""
+	m.searchCursor = len([]rune(m.searchInput))
+	return m, nil
+}
+
 func (m Model) searchKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if key.Mod.Contains(tea.ModCtrl) && key.Code == 'c' {
 		return m, tea.Quit

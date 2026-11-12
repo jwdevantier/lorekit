@@ -47,6 +47,7 @@ type luaMenu struct {
 var builtinMenuActions = map[string]string{
 	"reply-all": "reply_all", "reply-sender": "reply_sender", "forward": "forward",
 	"fetch": "fetch", "sidebar": "sidebar", "help": "help", "quit": "quit",
+	"search":     "search",
 	"send-draft": "send_draft", "edit-draft": "edit_draft", "save-draft": "save_draft", "discard-draft": "discard_draft",
 	"sort-last": "sort_last", "sort-root": "sort_root", "sort-reverse": "sort_reverse",
 }

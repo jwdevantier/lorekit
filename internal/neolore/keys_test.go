@@ -95,6 +95,22 @@ return {profiles = {}}
 	}
 }
 
+func TestCustomWhichKeySearchAction(t *testing.T) {
+	m := actionModel(t)
+	installMenuConfig(t, &m, `
+defkey(menu_root, "z", actions.search, "custom search")
+return {profiles = {}}
+`)
+	m, _ = pressModel(t, m, "space")
+	if content := m.renderWhichKey(); !strings.Contains(content, "custom search") {
+		t.Fatal("search action missing from which-key panel")
+	}
+	m, cmd := pressModel(t, m, "z")
+	if cmd != nil || !m.searchActive || m.menu != "" {
+		t.Fatalf("cmd=%v active=%v menu=%q", cmd, m.searchActive, m.menu)
+	}
+}
+
 func TestCustomWhichKeyOverridesBuiltinAndReportsFailure(t *testing.T) {
 	m := actionModel(t)
 	installMenuConfig(t, &m, `

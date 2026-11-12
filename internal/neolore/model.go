@@ -445,12 +445,6 @@ func (m Model) key(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.menu != "" {
 		return m.whichKey(key)
 	}
-	if key.Text == "/" {
-		m.searchActive = true
-		m.searchError = ""
-		m.searchCursor = len([]rune(m.searchInput))
-		return m, nil
-	}
 	if m.isLeader(key) {
 		m.menu, m.menuPath = "root", nil
 		if _, err := m.selectedDraftPath(); err == nil {
@@ -947,13 +941,19 @@ func (m Model) renderReader() string {
 
 func (m Model) renderKeyBar(width int) string {
 	styles := m.theme.Styles()
-	parts := [][2]string{{"space", " menu  "}, {"ctrl+b", " sidebar  "}, {"tab", " panes  "}, {"j/k", " move  "}, {"enter", " open  "}, {"?", " help  "}, {"q", " quit"}}
+	parts := [][2]string{{"space", " menu  "}, {"space s", " search  "}, {"ctrl+b", " sidebar  "}, {"tab", " panes  "}, {"j/k", " move  "}, {"enter", " open  "}, {"?", " help  "}, {"q", " quit"}}
 	var line strings.Builder
+	used := 0
 	for _, part := range parts {
-		line.WriteString(styles.ActionKey.Render(part[0]))
-		line.WriteString(styles.KeyBar.Render(part[1]))
+		cell := styles.ActionKey.Render(part[0]) + styles.KeyBar.Render(part[1])
+		cellWidth := lipgloss.Width(cell)
+		if used > 0 && used+cellWidth > width {
+			break
+		}
+		line.WriteString(cell)
+		used += cellWidth
 	}
-	if padding := width - lipgloss.Width(line.String()); padding > 0 {
+	if padding := width - used; padding > 0 {
 		line.WriteString(styles.KeyBar.Render(strings.Repeat(" ", padding)))
 	}
 	return line.String()
@@ -1050,7 +1050,7 @@ func fitScreen(content string, width, height int) string {
 	return strings.Join(lines, "\n")
 }
 
-const helpText = `space        which-key menu (then s for sorting)
+const helpText = `space        which-key menu (then s to search, S to sort)
 ctrl+b       toggle profile sidebar
 tab          switch sidebar/mail focus
 j/k, arrows  move selection

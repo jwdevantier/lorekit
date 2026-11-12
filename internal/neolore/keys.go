@@ -54,7 +54,8 @@ func defaultMenus() map[string]*menuNode {
 			}},
 			{key: "f", description: "forward", action: "forward"},
 			{key: "F", description: "fetch + index", action: "fetch"},
-			{key: "s", description: "sort", children: []*menuNode{
+			{key: "s", description: "search", action: "search"},
+			{key: "S", description: "sort", children: []*menuNode{
 				{key: "l", description: "by latest reply", action: "sort-last"},
 				{key: "f", description: "by first message", action: "sort-root"},
 				{key: "r", description: "reverse order", action: "sort-reverse"},
@@ -200,6 +201,8 @@ func (m Model) performMenuAction(action string) (tea.Model, tea.Cmd) {
 		return m.performMessageAction(action)
 	case "fetch":
 		return m.startFetch()
+	case "search":
+		return m.beginSearch()
 	case "sidebar":
 		m.sidebar, m.focus = true, sidebarPane
 	case "help":

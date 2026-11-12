@@ -211,6 +211,7 @@ Key sequence notation is described in [neolore_config.md](neolore_config.md#key-
 * `actions.reply_sender` - Reply to the sender.
 * `actions.forward` - Forward.
 * `actions.fetch` - Fetch and index.
+* `actions.search` - Open live search.
 * `actions.sidebar` - Show or focus the sidebar.
 * `actions.help` - Open help.
 * `actions.quit` - Quit.

@@ -134,6 +134,7 @@ config = {}
 ---@field reply_sender? fun(ctx?: lorekit.Context): lorekit.Action
 ---@field forward? fun(ctx?: lorekit.Context): lorekit.Action
 ---@field fetch? fun(ctx?: lorekit.Context): lorekit.Action
+---@field search? fun(ctx?: lorekit.Context): lorekit.Action
 ---@field sidebar? fun(ctx?: lorekit.Context): lorekit.Action
 ---@field help? fun(ctx?: lorekit.Context): lorekit.Action
 ---@field quit? fun(ctx?: lorekit.Context): lorekit.Action

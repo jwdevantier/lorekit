@@ -66,13 +66,13 @@ configuration:
   definitions in .lua-defs and creates .luarc.json when absent.
 
 keys:
-  space    leader/menu          space s  sort menu
-  space r  reply menu           space f  forward
-  F        fetch + index        R        reload view
-  ctrl+b   toggle sidebar       tab      switch pane
-  j/k      move                 enter    open/read
-  gg/G     first/last           h/l      collapse/expand
-  R        reload               e        edit draft
+  space    leader/menu          space s  search
+  space S  sort menu            space r  reply menu
+  space f  forward              F        fetch + index
+  R        reload view          ctrl+b   toggle sidebar
+  tab      switch pane          j/k      move
+  enter    open/read            gg/G     first/last
+  h/l      collapse/expand       e        edit draft
   ?        help                 q        quit
 
 message reader:
@@ -81,10 +81,10 @@ message reader:
   gg/G     top/bottom
 
 live search:
-  /        open search          esc/enter close and retain filter
+  space s  open search          esc/enter close and retain filter
   ctrl+u   clear filter         ctrl+h   syntax help
 
-sort menu:
+sort menu (space S):
   l        latest reply         f        first/root message
   r        reverse current order
 

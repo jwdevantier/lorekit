@@ -52,6 +52,13 @@ func searchableModel(t *testing.T) Model {
 	return m
 }
 
+func openSearch(t *testing.T, m Model) Model {
+	t.Helper()
+	m, _ = pressModel(t, m, "space")
+	m, _ = pressModel(t, m, "s")
+	return m
+}
+
 func typeSearch(t *testing.T, m Model, input string) (Model, tea.Cmd) {
 	t.Helper()
 	var cmd tea.Cmd
@@ -76,9 +83,29 @@ func runSearch(t *testing.T, m Model, cmd tea.Cmd) Model {
 	return updated.(Model)
 }
 
-func TestLiveSearchFiltersAndRetainsAfterClose(t *testing.T) {
+func TestWhichKeyOpensSearchAndClosesReader(t *testing.T) {
+	m := searchableModel(t)
+	m.reader = &MessageReader{title: "needle"}
+	m = openSearch(t, m)
+	if !m.searchActive || m.reader != nil {
+		t.Fatalf("active=%v reader=%v", m.searchActive, m.reader)
+	}
+	if content := m.View().Content; !strings.Contains(content, "🔍") {
+		t.Fatal("search panel not rendered")
+	}
+}
+
+func TestBareSlashNoLongerOpensSearch(t *testing.T) {
 	m := searchableModel(t)
 	m, _ = pressModel(t, m, "/")
+	if m.searchActive || m.searchInput != "" {
+		t.Fatal("bare / opened search")
+	}
+}
+
+func TestLiveSearchFiltersAndRetainsAfterClose(t *testing.T) {
+	m := searchableModel(t)
+	m = openSearch(t, m)
 	if !m.searchActive {
 		t.Fatal("search did not open")
 	}
@@ -95,7 +122,7 @@ func TestLiveSearchFiltersAndRetainsAfterClose(t *testing.T) {
 
 func TestSearchAcceptsQueryCharactersAndHelp(t *testing.T) {
 	m := searchableModel(t)
-	m, _ = pressModel(t, m, "/")
+	m = openSearch(t, m)
 	m, _ = typeSearch(t, m, "q/h dfn:lib/xarray.c")
 	if m.searchInput != "q/h dfn:lib/xarray.c" {
 		t.Fatalf("input=%q", m.searchInput)
@@ -112,7 +139,7 @@ func TestSearchAcceptsQueryCharactersAndHelp(t *testing.T) {
 
 func TestInvalidSearchKeepsLastValidResultsAndShowsError(t *testing.T) {
 	m := searchableModel(t)
-	m, _ = pressModel(t, m, "/")
+	m = openSearch(t, m)
 	m, _ = typeSearch(t, m, "from:alice AND (")
 	if m.searchError == "" || len(m.roots) != 2 {
 		t.Fatalf("error=%q roots=%d", m.searchError, len(m.roots))

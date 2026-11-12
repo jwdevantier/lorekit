@@ -98,6 +98,17 @@ func TestModelSidebarSortingCollapseAndView(t *testing.T) {
 	}
 }
 
+func TestKeyBarDescribesSearchAndFitsWidth(t *testing.T) {
+	m := testModel(t)
+	if bar := m.renderKeyBar(m.width); !strings.Contains(bar, "search") {
+		t.Fatal("key bar does not describe search")
+	}
+	const narrow = 60
+	if bar := m.renderKeyBar(narrow); lipgloss.Width(bar) != narrow {
+		t.Fatalf("narrow key bar width=%d want %d", lipgloss.Width(bar), narrow)
+	}
+}
+
 func TestWhichKeyIsBottomDockedAndFullWidth(t *testing.T) {
 	m := testModel(t)
 	m, _ = pressModel(t, m, "space")
@@ -123,8 +134,8 @@ func TestWhichKeySortMenu(t *testing.T) {
 	if m.menu != "root" || !strings.Contains(m.View().Content, "sort") {
 		t.Fatal("top-level which-key menu did not open")
 	}
-	m, _ = pressModel(t, m, "s")
-	if m.menu != "root" || len(m.menuPath) != 1 || m.menuPath[0] != "s" {
+	m, _ = pressModel(t, m, "S")
+	if m.menu != "root" || len(m.menuPath) != 1 || m.menuPath[0] != "S" {
 		t.Fatal("sort submenu did not open")
 	}
 	content := m.View().Content
@@ -138,13 +149,13 @@ func TestWhichKeySortMenu(t *testing.T) {
 		t.Fatal("first-message sort was not selected")
 	}
 	m, _ = pressModel(t, m, "space")
-	m, _ = pressModel(t, m, "s")
+	m, _ = pressModel(t, m, "S")
 	m, _ = pressModel(t, m, "r")
 	if !m.reverse {
 		t.Fatal("reverse sort was not selected")
 	}
 	m, _ = pressModel(t, m, "space")
-	m, _ = pressModel(t, m, "s")
+	m, _ = pressModel(t, m, "S")
 	m, _ = pressModel(t, m, "l")
 	if m.sortMode != SortLastReply || !m.reverse {
 		t.Fatal("latest-reply selection did not preserve reverse flag")
