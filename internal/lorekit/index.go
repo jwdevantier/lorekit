@@ -8,6 +8,7 @@ import (
 	"io"
 	"io/fs"
 	"net/mail"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -58,6 +59,23 @@ func OpenIndex(path string) (*sql.DB, error) {
 		return nil, err
 	}
 	if err := InitSchema(db); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return db, nil
+}
+
+// OpenIndexReadOnly opens an existing index without creating or modifying it.
+func OpenIndexReadOnly(path string) (*sql.DB, error) {
+	u := &url.URL{Scheme: "file", Path: path}
+	query := u.Query()
+	query.Set("mode", "ro")
+	u.RawQuery = query.Encode()
+	db, err := sql.Open("sqlite", u.String())
+	if err != nil {
+		return nil, err
+	}
+	if err := db.Ping(); err != nil {
 		db.Close()
 		return nil, err
 	}

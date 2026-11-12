@@ -14,6 +14,7 @@ type ThreadMessage struct {
 	References []string
 	Subject    string
 	From       string
+	Date       string
 	Filename   string
 	ReceivedTS int64
 }
@@ -318,20 +319,20 @@ func ExpandThreads(threads []*ThreadNode, matchedIDs []string) []*ThreadNode {
 }
 
 func LoadThreadMessages(ctx context.Context, db *sql.DB) ([]ThreadMessage, error) {
-	rows, err := db.QueryContext(ctx, `SELECT message_id,refs,subject,from_addr,filename,received_ts FROM mail_ndx`)
+	rows, err := db.QueryContext(ctx, `SELECT message_id,refs,subject,from_addr,date,filename,received_ts FROM mail_ndx`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var messages []ThreadMessage
 	for rows.Next() {
-		var id, subject, from, filename sql.NullString
+		var id, subject, from, date, filename sql.NullString
 		var refs sql.NullString
 		var timestamp int64
-		if err := rows.Scan(&id, &refs, &subject, &from, &filename, &timestamp); err != nil {
+		if err := rows.Scan(&id, &refs, &subject, &from, &date, &filename, &timestamp); err != nil {
 			return nil, err
 		}
-		messages = append(messages, ThreadMessage{MessageID: id.String, References: strings.Fields(refs.String), Subject: subject.String, From: from.String, Filename: filename.String, ReceivedTS: timestamp})
+		messages = append(messages, ThreadMessage{MessageID: id.String, References: strings.Fields(refs.String), Subject: subject.String, From: from.String, Date: date.String, Filename: filename.String, ReceivedTS: timestamp})
 	}
 	sort.SliceStable(messages, func(i, j int) bool { return messages[i].ReceivedTS < messages[j].ReceivedTS })
 	return messages, rows.Err()

@@ -2,6 +2,9 @@ package lorekit
 
 import (
 	"bytes"
+	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"mime"
 	"net/mail"
@@ -16,6 +19,7 @@ type RawMessage struct {
 	Mail     Mail
 	Headers  map[string]string
 	Filename string
+	Raw      []byte
 }
 
 // ReadRawMessage resolves a stable indexed filename to its current maildir
@@ -37,7 +41,22 @@ func ReadRawMessage(maildir, filename string) (RawMessage, error) {
 	for name, values := range headerMessage.Header {
 		headers[name] = decodeHeaderText(strings.Join(values, ", "))
 	}
-	return RawMessage{Mail: parsed, Headers: headers, Filename: path}, nil
+	return RawMessage{Mail: parsed, Headers: headers, Filename: path, Raw: raw}, nil
+}
+
+// ReadRawMessageByID resolves an indexed Message-ID and reads its current
+// maildir file without changing the index or maildir.
+func ReadRawMessageByID(ctx context.Context, db *sql.DB, maildir, messageID string) (RawMessage, error) {
+	id := cleanMessageID(messageID)
+	var filename string
+	err := db.QueryRowContext(ctx, `SELECT filename FROM mail_ndx WHERE message_id = ?`, id).Scan(&filename)
+	if errors.Is(err, sql.ErrNoRows) {
+		return RawMessage{}, fmt.Errorf("message %q not found", id)
+	}
+	if err != nil {
+		return RawMessage{}, err
+	}
+	return ReadRawMessage(maildir, filename)
 }
 
 func decodeHeaderText(value string) string {
