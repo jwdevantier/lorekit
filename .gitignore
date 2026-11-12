@@ -1,1 +1,4 @@
 /result
+# makac project state (fetched packages, generated luals wiring)
+/.makac/
+/neolore
