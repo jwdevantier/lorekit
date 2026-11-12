@@ -18,6 +18,7 @@
 ---@field stdin? string
 ---@field stdin_file? string
 ---@field env? table<string, string>
+---@field interactive? boolean Attach terminal stdin/stderr; keep stdout captured
 
 ---@class lorekit.SHResult
 ---@field ok boolean

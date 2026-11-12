@@ -407,6 +407,17 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.loading = true
 		m.status = "draft saved: " + msg.path
 		return m, m.loadEditedDraft(msg.path)
+	case draftCreatedMsg:
+		if msg.request != m.request {
+			return m, nil
+		}
+		m.loading = false
+		if msg.err != nil {
+			m.status = strings.ReplaceAll(msg.action, "-", " ") + ": " + msg.err.Error()
+			return m, nil
+		}
+		m.status = "editing " + strings.ReplaceAll(msg.action, "-", " ") + " draft"
+		return m, m.editor(msg.path)
 	case draftSendFinishedMsg:
 		if msg.request != m.request {
 			return m, nil
@@ -569,17 +580,6 @@ func (m Model) startFetch() (tea.Model, tea.Cmd) {
 		})
 		return fetchFinishedMsg{request: request, label: label, indexed: indexed, err: err}
 	}
-}
-
-func (m Model) performMessageAction(action string) (tea.Model, tea.Cmd) {
-	path, err := m.messageActionDraft(action)
-	m.menu, m.reader = "", nil
-	if err != nil {
-		m.status = err.Error()
-		return m, nil
-	}
-	m.status = "editing " + strings.ReplaceAll(action, "-", " ") + " draft"
-	return m, m.editor(path)
 }
 
 func sortDirection(reverse bool) string {

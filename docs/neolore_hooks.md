@@ -63,11 +63,17 @@ end
 on_reply(profile, parent, mail)
 ```
 
-Called before the compose window opens. `parent` is the message being replied
-to; treat it as read-only. `mail` is the pre-filled reply, including From, To,
-Cc, Subject, Message-ID, In-Reply-To, References, and a quoted body.
+Called for `reply-all` and `reply-sender` after the reply is pre-filled and
+before the draft file is written, so whatever the hook changes is what the
+editor opens. `parent` is the message being replied to; treat it as read-only.
+`mail` is the pre-filled reply, including From, To, Cc, Subject, Message-ID,
+In-Reply-To, References, and a quoted body.
 
-Modify `mail` in place. The return value is ignored.
+Modify `mail` in place. The return value is ignored. Forwards do not run this
+hook: `forward` composes a forwarded copy, not a reply.
+
+An error raised by the hook aborts draft creation: no draft is written, the
+editor does not open, and the error appears in the status bar.
 
 ```lua
 on_reply = function(profile, parent, mail)
@@ -96,6 +102,20 @@ draft is retained.
 
 `mail` is mutable. Changes are included in the delivered message and the `Sent`
 copy.
+
+SMTP passwords written as Lua functions run lazily, only when delivery actually
+needs credentials: inside `send_smtp()` or when a profile has no `on_send` hook
+and neolore falls back to its built-in SMTP delivery. A hook that pipes to an
+external MTA, writes a file, or otherwise never uses SMTP does not run the
+password function at all.
+
+In the TUI, the complete send operation runs through Bubble Tea's terminal
+handoff. Neolore leaves the alternate screen and restores normal terminal input
+before running `on_send`. Pass `{ interactive = true }` to `sh()` for an
+interactive secret-store command. This attaches terminal stdin and mirrors
+stderr, allowing `gopass`/GPG pinentry to discover and use the TTY, while stdout
+remains captured so the password is not displayed. The neolore screen returns
+when delivery finishes or fails.
 
 Built-in SMTP:
 

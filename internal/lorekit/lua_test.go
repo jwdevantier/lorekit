@@ -5,6 +5,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	rt "github.com/arnodel/golua/runtime"
 )
 
 func TestLuaConfigHooksAndBuiltins(t *testing.T) {
@@ -204,24 +206,144 @@ func TestLuaSMTPPasswordThunkErrors(t *testing.T) {
 func TestLuaSMTPPasswordThunkCanShellOut(t *testing.T) {
 	vm := NewLuaRuntime(io.Discard)
 	defer vm.Close()
+	// The thunk runs inside send_smtp(), i.e. while the hook already owns the
+	// VM, so it also covers nested Go->Lua calls from a builtin.
 	if err := vm.Load(`
 return {
-  profiles={p={maildir="/tmp",smtp={host="smtp",password=function()
+  profiles={p={maildir="/tmp",smtp={host="127.0.0.1",port=1,password=function()
     local result = sh({"sh", "-c", "printf 'secret\\n'"})
     return result.stdout
   end}}},
-  on_send=function() return true end,
+  on_send=function(profile, mail) send_smtp(mail_to_rfc2822(mail)); return true end,
 }`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := vm.ResolveAllProfiles(); err != nil {
 		t.Fatal(err)
 	}
-	_, ok, err := vm.DeliverOnSend("p", Mail{From: "a@b", To: "c@d", Headers: map[string]string{}})
+	_, ok, err := vm.DeliverOnSend("p", Mail{From: "a@b", To: "c@d", BodyText: "x", Headers: map[string]string{}})
 	if err != nil || !ok {
 		t.Fatalf("ok=%v err=%v", ok, err)
 	}
 	if vm.smtp.Password != "secret" {
 		t.Fatalf("smtp=%#v", vm.smtp)
+	}
+}
+
+// The Lua runtime has a single owner. A second goroutine entering it must fail
+// loudly instead of racing on the Lua stack; sequential calls must be
+// unaffected, and nested Go->Lua calls made from inside a hook (SMTP password
+// thunks) must not trip the guard.
+func TestLuaRuntimeRejectsConcurrentCalls(t *testing.T) {
+	vm := NewLuaRuntime(io.Discard)
+	defer vm.Close()
+
+	started := make(chan struct{})
+	release := make(chan struct{})
+	vm.r.SetEnvGoFunc(vm.r.GlobalEnv(), "hold", func(t *rt.Thread, c *rt.GoCont) (rt.Cont, error) {
+		close(started)
+		<-release
+		return c.Next(), nil
+	}, 0, false)
+
+	if err := vm.Load(`return {profiles={test={maildir="/tmp"}}, on_reply=function() hold() end}`); err != nil {
+		t.Fatal(err)
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := vm.CallOnReply("test", Mail{}, Mail{})
+		done <- err
+	}()
+	<-started
+
+	if _, err := vm.CallOnFetch("test", "/tmp"); err == nil || !strings.Contains(err.Error(), "single owner") {
+		t.Fatalf("concurrent call error = %v", err)
+	}
+
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatalf("first call: %v", err)
+	}
+	if ok, err := vm.CallOnFetch("test", "/tmp"); err != nil || !ok {
+		t.Fatalf("call after release: ok=%v err=%v", ok, err)
+	}
+}
+
+// A hook that does not deliver over SMTP must not run password thunks: they
+// usually shell out to a secret store that wants the terminal, which the TUI
+// cannot provide while a send is in flight.
+func TestDeliverOnSendSkipsPasswordThunkWithoutSMTP(t *testing.T) {
+	vm := NewLuaRuntime(io.Discard)
+	defer vm.Close()
+	source := `return {
+  profiles = { p = { maildir = "/tmp",
+    smtp = { host = "smtp", password = function() error("gopass timed out") end } } },
+  on_send = function(profile, mail) mail.headers["X-Send"] = "yes"; return true end,
+}`
+	if err := vm.Load(source); err != nil {
+		t.Fatal(err)
+	}
+	delivered, ok, err := vm.DeliverOnSend("p", Mail{From: "A <a@b>", To: "C <c@d>", BodyText: "x", Headers: map[string]string{}})
+	if err != nil || !ok {
+		t.Fatalf("ok=%v err=%v", ok, err)
+	}
+	if delivered.Headers["X-Send"] != "yes" {
+		t.Fatalf("on_send did not run: %#v", delivered.Headers)
+	}
+	if vm.smtp.Password != "" {
+		t.Fatalf("password resolved without SMTP delivery: %q", vm.smtp.Password)
+	}
+}
+
+// send_smtp() is the point where the password is needed, so the thunk runs
+// there and its failure is reported as a result table the hook can inspect.
+func TestSendSMTPBuiltinResolvesPasswordLazily(t *testing.T) {
+	for _, test := range []struct {
+		name     string
+		password string
+		want     string
+	}{
+		{name: "resolved", password: `function() return "secret" end`, want: ""},
+		{name: "thunk error", password: `function() error("secret unavailable") end`, want: "secret unavailable"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			vm := NewLuaRuntime(io.Discard)
+			defer vm.Close()
+			source := `return {
+  profiles = { p = { maildir = "/tmp",
+    smtp = { host = "127.0.0.1", port = 1, password = ` + test.password + ` } } },
+  on_send = function(profile, mail)
+    send_result = send_smtp(mail_to_rfc2822(mail))
+    return true
+  end,
+}`
+			if err := vm.Load(source); err != nil {
+				t.Fatal(err)
+			}
+			if _, ok, err := vm.DeliverOnSend("p", Mail{From: "A <a@b>", To: "C <c@d>", BodyText: "x", Headers: map[string]string{}}); err != nil || !ok {
+				t.Fatalf("ok=%v err=%v", ok, err)
+			}
+			result, ok := vm.r.GlobalEnv().Get(rt.StringValue("send_result")).TryTable()
+			if !ok {
+				t.Fatal("send_smtp result missing")
+			}
+			if success, _ := result.Get(rt.StringValue("ok")).TryBool(); success {
+				t.Fatal("send_smtp reported success against an unused port")
+			}
+			message, _ := result.Get(rt.StringValue("error")).TryString()
+			if test.want == "" {
+				if vm.smtp.Password != "secret" {
+					t.Fatalf("password thunk not resolved: %q", vm.smtp.Password)
+				}
+				if message == "" {
+					t.Fatal("send_smtp returned no error")
+				}
+				return
+			}
+			if !strings.Contains(message, test.want) {
+				t.Fatalf("error = %q, want %q", message, test.want)
+			}
+		})
 	}
 }

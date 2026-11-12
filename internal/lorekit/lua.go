@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"sort"
 	"strings"
+	"sync/atomic"
 
 	"github.com/arnodel/golua/ast"
 	"github.com/arnodel/golua/lib"
@@ -50,18 +51,48 @@ type Event struct {
 // EventSink receives events emitted by Lua's event()/status() builtins.
 type EventSink func(Event)
 
+// Terminal contains the streams temporarily handed to Lua builtins by an
+// interactive front end. Stdout is deliberately absent: interactive sh()
+// commands keep capturing stdout so credential helpers can return secrets
+// without printing them.
+type Terminal struct {
+	Stdin  io.Reader
+	Stderr io.Writer
+}
+
+// LuaRuntime owns one goLua state. goLua is not goroutine-safe and the design
+// gives the VM exactly one owner: every top-level Go->Lua entry point
+// (Load, CallOnFetch, CallOnReply, DeliverOnSend, RunMenuAction) takes the
+// inCall guard, so a second goroutine fails loudly instead of corrupting the
+// Lua stack. Calls that Lua itself makes back into Go (builtins, SMTP password
+// thunks) run on the goroutine that already owns the VM and must not be
+// guarded.
+//
+// The guard is a tripwire, not a lock: it never waits, so a misused call
+// returns an error instead of blocking the caller. Callers that legitimately
+// want to run something else meanwhile must not be calling into the VM at all.
+//
+// Consequence for the TUI: only tea.Cmd goroutines may call into LuaRuntime,
+// and at most one of them at a time (internal/neolore serialises them with the
+// Model.loading gate). Bubble Tea's Update goroutine must never call into it.
 type LuaRuntime struct {
 	r              *rt.Runtime
+	inCall         atomic.Bool
 	cleanup        func()
 	config         *rt.Table
 	smtp           SMTPConfig
 	stdout         io.Writer
+	terminal       *Terminal
 	progress       ProgressSink
 	events         EventSink
 	tempFiles      []string
 	menus          map[string]*luaMenu
 	actionHandlers map[rt.Callable]string
 	profileOrder   []string
+	// smtpProfile is the profile table whose SMTP settings are in smtp. It is
+	// kept so a password thunk can be resolved lazily, only when a message is
+	// actually delivered over SMTP (see DeliverOnSend and send_smtp).
+	smtpProfile *rt.Table
 	// newFetcher is an optional test seam; nil means NewFetcher().
 	newFetcher func() *Fetcher
 }
@@ -77,6 +108,17 @@ func NewLuaRuntime(stdout io.Writer) *LuaRuntime {
 	vm.installMenuBuiltins()
 	return vm
 }
+
+// RunWithTerminal makes terminal streams available to sh(...,
+// {interactive=true}) for the duration of run. Front ends must release their
+// own raw input handling and alternate screen before calling this method.
+func (vm *LuaRuntime) RunWithTerminal(terminal Terminal, run func() error) error {
+	previous := vm.terminal
+	vm.terminal = &terminal
+	defer func() { vm.terminal = previous }()
+	return run()
+}
+
 func (vm *LuaRuntime) Close() {
 	if vm.cleanup != nil {
 		vm.cleanup()
@@ -86,6 +128,16 @@ func (vm *LuaRuntime) Close() {
 	}
 	vm.tempFiles = nil
 	vm.r.Close(nil)
+}
+
+// enterCall marks the VM busy for the duration of one top-level Lua call and
+// returns the matching release. It fails instead of waiting: concurrent entry
+// is a programming error, not something to serialise behind a lock.
+func (vm *LuaRuntime) enterCall(name string) (func(), error) {
+	if !vm.inCall.CompareAndSwap(false, true) {
+		return nil, fmt.Errorf("lua: %s: another goroutine is already running Lua; the runtime has a single owner", name)
+	}
+	return func() { vm.inCall.Store(false) }, nil
 }
 
 // SetProgressSink installs (or clears, with nil) the receiver for progress
@@ -121,6 +173,11 @@ func (vm *LuaRuntime) LoadFile(path string) error {
 	return vm.Load(string(data))
 }
 func (vm *LuaRuntime) Load(source string) error {
+	release, err := vm.enterCall("Load")
+	if err != nil {
+		return err
+	}
+	defer release()
 	vm.menus = make(map[string]*luaMenu)
 	chunk, err := vm.r.CompileAndLoadLuaChunk("config.lua", []byte(source), rt.TableValue(vm.r.GlobalEnv()))
 	if err != nil {
@@ -178,6 +235,11 @@ func (vm *LuaRuntime) resolveHook(name, label string) rt.Value {
 }
 
 func (vm *LuaRuntime) CallOnFetch(label, maildir string) (bool, error) {
+	release, err := vm.enterCall("on_fetch")
+	if err != nil {
+		return false, err
+	}
+	defer release()
 	if _, err := vm.profile(label); err != nil {
 		return false, err
 	}
@@ -189,12 +251,17 @@ func (vm *LuaRuntime) CallOnFetch(label, maildir string) (bool, error) {
 	return rt.Truth(value), err
 }
 func (vm *LuaRuntime) CallOnReply(label string, parent, reply Mail) (Mail, error) {
+	release, err := vm.enterCall("on_reply")
+	if err != nil {
+		return reply, err
+	}
+	defer release()
 	hook := vm.resolveHook("on_reply", label)
 	if hook.IsNil() {
 		return reply, nil
 	}
 	replyTable := mailToLua(reply)
-	_, err := rt.Call1(vm.r.MainThread(), hook, rt.StringValue(label), rt.TableValue(mailToLua(parent)), rt.TableValue(replyTable))
+	_, err = rt.Call1(vm.r.MainThread(), hook, rt.StringValue(label), rt.TableValue(mailToLua(parent)), rt.TableValue(replyTable))
 	if err != nil {
 		return reply, err
 	}
@@ -206,11 +273,22 @@ func (vm *LuaRuntime) CallOnSend(label string, message Mail) (Mail, error) {
 }
 
 func (vm *LuaRuntime) DeliverOnSend(label string, message Mail) (Mail, bool, error) {
+	release, err := vm.enterCall("on_send")
+	if err != nil {
+		return message, false, err
+	}
+	defer release()
 	profile, err := vm.profile(label)
 	if err != nil {
 		return message, false, err
 	}
-	vm.smtp, err = vm.resolveSMTP(profile, true)
+	// Resolve the SMTP settings without running password thunks. A hook may
+	// deliver through send_smtp() or something else entirely (an external MTA,
+	// a file drop), and a password thunk commonly shells out to a secret store
+	// that needs the terminal — the one thing the TUI cannot give it while a
+	// send is in flight. Thunks run only where credentials are really needed.
+	vm.smtpProfile = profile
+	vm.smtp, err = vm.resolveSMTP(profile, false)
 	if err != nil {
 		return message, false, err
 	}
@@ -222,6 +300,11 @@ func (vm *LuaRuntime) DeliverOnSend(label string, message Mail) (Mail, bool, err
 	if hook.IsNil() {
 		if vm.smtp.Host == "" {
 			return message, false, fmt.Errorf("no on_send hook and no smtp config")
+		}
+		// Built-in delivery is the only path that always needs the password.
+		vm.smtp, err = vm.resolveSMTP(profile, true)
+		if err != nil {
+			return message, false, err
 		}
 		err := SendSMTP(vm.smtp, bareEmail(message.From), recipientList(message), []byte(message.ToRFC2822()))
 		return message, err == nil, err
@@ -630,7 +713,7 @@ func resultTable(fields map[string]rt.Value) *rt.Table {
 
 func (vm *LuaRuntime) installBuiltins() {
 	env := vm.r.GlobalEnv()
-	vm.r.SetEnvGoFunc(env, "sh", shBuiltin, 1, true)
+	vm.r.SetEnvGoFunc(env, "sh", vm.shBuiltin, 1, true)
 	vm.r.SetEnvGoFunc(env, "read_file", readFileBuiltin, 1, false)
 	vm.r.SetEnvGoFunc(env, "write_tmpfile", vm.writeTempBuiltin, 1, false)
 	vm.r.SetEnvGoFunc(env, "mail_to_rfc2822", mailRFCBuiltin, 1, false)
@@ -755,7 +838,7 @@ func luaValueToAny(value rt.Value, seen map[*rt.Table]bool) (any, error) {
 	}
 	return result, nil
 }
-func shBuiltin(t *rt.Thread, c *rt.GoCont) (rt.Cont, error) {
+func (vm *LuaRuntime) shBuiltin(t *rt.Thread, c *rt.GoCont) (rt.Cont, error) {
 	commands, err := c.TableArg(0)
 	if err != nil {
 		return nil, err
@@ -777,16 +860,23 @@ func shBuiltin(t *rt.Thread, c *rt.GoCont) (rt.Cont, error) {
 	cmd := exec.Command(args[0], args[1:]...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	interactive := false
+	hasStdin := false
 	if len(c.Etc()) > 0 {
 		if options, ok := c.Etc()[0].TryTable(); ok {
 			if cwd, ok := options.Get(rt.StringValue("cwd")).TryString(); ok {
 				cmd.Dir = cwd
 			}
+			if flag, ok := options.Get(rt.StringValue("interactive")).TryBool(); ok {
+				interactive = flag
+			}
 			stdinValue := options.Get(rt.StringValue("stdin"))
 			stdinFileValue := options.Get(rt.StringValue("stdin_file"))
 			if stdin, ok := stdinValue.TryString(); ok {
+				hasStdin = true
 				cmd.Stdin = strings.NewReader(stdin)
 			} else if stdinFile, ok := stdinFileValue.TryString(); ok {
+				hasStdin = true
 				file, err := os.Open(stdinFile)
 				if err != nil {
 					return c.PushingNext(t.Runtime, rt.TableValue(resultTable(map[string]rt.Value{
@@ -811,6 +901,20 @@ func shBuiltin(t *rt.Thread, c *rt.GoCont) (rt.Cont, error) {
 					key = next
 				}
 			}
+		}
+	}
+	if interactive {
+		if vm.terminal == nil {
+			return c.PushingNext(t.Runtime, rt.TableValue(resultTable(map[string]rt.Value{
+				"ok": rt.BoolValue(false), "exit_code": rt.IntValue(-1), "stdout": rt.StringValue(""),
+				"stderr": rt.StringValue("sh: interactive mode requires an active terminal handoff"),
+			}))), nil
+		}
+		if !hasStdin && vm.terminal.Stdin != nil {
+			cmd.Stdin = vm.terminal.Stdin
+		}
+		if vm.terminal.Stderr != nil {
+			cmd.Stderr = io.MultiWriter(&stderr, vm.terminal.Stderr)
 		}
 	}
 	err = cmd.Run()
@@ -928,6 +1032,17 @@ func (vm *LuaRuntime) sendSMTPBuiltin(t *rt.Thread, c *rt.GoCont) (rt.Cont, erro
 	raw, err := c.StringArg(0)
 	if err != nil {
 		return nil, err
+	}
+	// The hook asked for SMTP delivery, so this is the point where a password
+	// thunk has to run. DeliverOnSend deliberately left it unresolved.
+	if vm.smtpProfile != nil {
+		resolved, err := vm.resolveSMTP(vm.smtpProfile, true)
+		if err != nil {
+			return c.PushingNext(t.Runtime, rt.TableValue(resultTable(map[string]rt.Value{
+				"ok": rt.BoolValue(false), "error": rt.StringValue(err.Error()),
+			}))), nil
+		}
+		vm.smtp = resolved
 	}
 	from, recipients, err := EnvelopeFromRaw([]byte(raw))
 	if err == nil {

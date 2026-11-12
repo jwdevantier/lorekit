@@ -34,6 +34,20 @@ local result = sh({ "b4", "am", ctx.id }, { cwd = "/home/me/src/linux" })
 * `stdin` - String passed on standard input.
 * `stdin_file` - File passed on standard input.
 * `env` - Table of extra environment variables.
+* `interactive` - Attach terminal stdin and mirror stderr to the terminal while
+  retaining it in the result. Stdout remains captured and is not displayed, so
+  credential helpers can safely return secrets. Explicit `stdin`/`stdin_file`
+  takes precedence over terminal input. Requires an active terminal handoff;
+  neolore provides one for the complete send operation.
+
+For example, this lets GPG discover the TTY and display its pinentry prompt:
+
+```lua
+local result = sh(
+  { "gopass", "show", "-o", "mail/smtp-password" },
+  { interactive = true }
+)
+```
 
 Returns:
 

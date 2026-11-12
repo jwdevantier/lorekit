@@ -66,7 +66,10 @@ return {
   --   host = "smtp.example.com", port = 587,
   --   username = "you@example.com",
   --   password = function()
-  --     local result = sh({ "gopass", "show", "-o", "mail/smtp-password" })
+  --     local result = sh(
+  --       { "gopass", "show", "-o", "mail/smtp-password" },
+  --       { interactive = true }
+  --     )
   --     if not result.ok then error("gopass: " .. result.stderr) end
   --     return result.stdout
   --   end,
@@ -128,7 +131,10 @@ return {
     --   smtp = {
     --     username = "you@example.com",
     --     password = function()
-    --       return sh({ "gopass", "show", "-o", "mail/smtp-password" }).stdout
+    --       return sh(
+  --         { "gopass", "show", "-o", "mail/smtp-password" },
+  --         { interactive = true }
+  --       ).stdout
     --     end,
     --   },
     -- },

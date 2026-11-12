@@ -194,11 +194,7 @@ func (m Model) performMenuAction(action string) (tea.Model, tea.Cmd) {
 	m.menuPath = nil
 	switch action {
 	case "reply-all", "reply-sender", "forward":
-		if _, err := m.selectedMessage(); err != nil {
-			m.status = err.Error()
-			return m, nil
-		}
-		return m.performMessageAction(action)
+		return m.startDraftCreation(action)
 	case "fetch":
 		return m.startFetch()
 	case "search":

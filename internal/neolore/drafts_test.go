@@ -1,6 +1,7 @@
 package neolore
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -140,7 +141,8 @@ func TestSendDraftSuccess(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("send returned no command")
 	}
-	msg := cmd().(draftSendFinishedMsg)
+	command := &draftSendCommand{path: path, profile: m.activeProfile, runtime: m.config.Runtime}
+	msg := draftSendFinishedMsg{request: m.request, path: path, err: command.Run()}
 	if msg.err != nil {
 		t.Fatal(msg.err)
 	}
@@ -172,12 +174,40 @@ func TestSendDraftSuccess(t *testing.T) {
 	}
 }
 
+func TestDraftSendCommandHandsTerminalToInteractiveSH(t *testing.T) {
+	m, path := draftActionModel(t)
+	runtime := lorekit.NewLuaRuntime(nil)
+	t.Cleanup(runtime.Close)
+	source := `return {profiles={test={maildir=` + strconv.Quote(m.profiles[m.activeProfile].Maildir) + `}},on_send=function()
+		local result = sh({"sh", "-c", "IFS= read -r secret; printf 'unlock prompt\\n' >&2; printf '%s' \"$secret\""}, {interactive=true})
+		if not result.ok or result.stdout ~= "terminal secret" then error(result.stderr) end
+		return true
+	end}`
+	if err := runtime.Load(source); err != nil {
+		t.Fatal(err)
+	}
+	command := &draftSendCommand{path: path, profile: m.activeProfile, runtime: runtime}
+	command.SetStdin(strings.NewReader("terminal secret\n"))
+	var terminalStderr bytes.Buffer
+	command.SetStderr(&terminalStderr)
+	if err := command.Run(); err != nil {
+		t.Fatal(err)
+	}
+	if terminalStderr.String() != "unlock prompt\n" {
+		t.Fatalf("terminal stderr = %q", terminalStderr.String())
+	}
+}
+
 func TestSendDraftFailureRetainsDraft(t *testing.T) {
 	m, path := draftActionModel(t)
 	installDraftSendHook(t, &m, false)
 	m, _ = pressModel(t, m, "space")
 	m, cmd := pressModel(t, m, "s")
-	msg := cmd().(draftSendFinishedMsg)
+	if cmd == nil {
+		t.Fatal("send returned no command")
+	}
+	command := &draftSendCommand{path: path, profile: m.activeProfile, runtime: m.config.Runtime}
+	msg := draftSendFinishedMsg{request: m.request, path: path, err: command.Run()}
 	if msg.err == nil {
 		t.Fatal("failed send returned no error")
 	}

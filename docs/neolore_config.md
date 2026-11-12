@@ -78,7 +78,10 @@ runs at send time, not at startup:
 
 ```lua
 password = function()
-  local result = sh({ "gopass", "show", "-o", "mail/smtp-password" })
+  local result = sh(
+    { "gopass", "show", "-o", "mail/smtp-password" },
+    { interactive = true }
+  )
   if not result.ok then error("gopass: " .. result.stderr) end
   return result.stdout
 end,

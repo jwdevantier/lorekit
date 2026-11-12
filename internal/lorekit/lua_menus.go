@@ -306,6 +306,11 @@ func flattenLuaMenu(node *luaMenuNode, prefix []string, bindings *[]MenuBinding)
 // RunMenuAction invokes a Lua callback at an exact menu sequence. The
 // selection was captured by the TUI before starting the asynchronous action.
 func (vm *LuaRuntime) RunMenuAction(menu string, sequence []string, selection MessageActionContext) (MenuActionResult, error) {
+	release, err := vm.enterCall("menu action")
+	if err != nil {
+		return MenuActionResult{}, err
+	}
+	defer release()
 	definition := vm.menus[menu]
 	if definition == nil {
 		return MenuActionResult{}, fmt.Errorf("menu %q has no Lua action %q", menu, FormatKeySequence(sequence))

@@ -3,8 +3,11 @@ package neolore
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+
+	tea "charm.land/bubbletea/v2"
 
 	"lorebird.dev/lorekit/internal/lorekit"
 )
@@ -43,6 +46,17 @@ func drafts(t *testing.T, m Model) []string {
 	return contents
 }
 
+// runCommand executes an asynchronous command and feeds its message back into
+// the model, the way Bubble Tea does.
+func runCommand(t *testing.T, m Model, cmd tea.Cmd) (Model, tea.Cmd) {
+	t.Helper()
+	if cmd == nil {
+		t.Fatal("expected a command")
+	}
+	updated, next := m.Update(cmd())
+	return updated.(Model), next
+}
+
 func TestReplyActionsCreateDistinctDrafts(t *testing.T) {
 	m := actionModel(t)
 	m, _ = pressModel(t, m, "space")
@@ -51,12 +65,23 @@ func TestReplyActionsCreateDistinctDrafts(t *testing.T) {
 		t.Fatal("reply submenu did not open")
 	}
 	m, cmd := pressModel(t, m, "a")
-	if cmd == nil {
-		t.Fatal("reply-all did not open an editor")
+	if cmd == nil || m.status != "reply all draft…" {
+		t.Fatalf("reply-all did not start a draft: status=%q", m.status)
+	}
+	if len(drafts(t, m)) != 0 {
+		t.Fatal("draft written synchronously in Update")
+	}
+	m, cmd = runCommand(t, m, cmd)
+	if cmd == nil || m.loading || m.status != "editing reply all draft" {
+		t.Fatalf("draft creation: status=%q loading=%v", m.status, m.loading)
 	}
 	m, _ = pressModel(t, m, "space")
 	m, _ = pressModel(t, m, "r")
 	m, cmd = pressModel(t, m, "s")
+	if cmd == nil {
+		t.Fatal("sender reply did not start a draft")
+	}
+	m, cmd = runCommand(t, m, cmd)
 	if cmd == nil {
 		t.Fatal("sender reply did not open an editor")
 	}
@@ -83,7 +108,11 @@ func TestForwardActionAndReaderAction(t *testing.T) {
 	m, _ = pressModel(t, m, "space")
 	m, cmd := pressModel(t, m, "f")
 	if cmd == nil || m.reader != nil {
-		t.Fatal("forward from reader did not open editor and close reader")
+		t.Fatal("forward from reader did not start a draft and close reader")
+	}
+	m, cmd = runCommand(t, m, cmd)
+	if cmd == nil {
+		t.Fatal("forward did not open an editor")
 	}
 	var forwarded bool
 	for _, raw := range drafts(t, m) {
@@ -121,5 +150,72 @@ func TestConfigurableLeader(t *testing.T) {
 	m, _ = pressModel(t, m, ",")
 	if m.menu != "root" {
 		t.Fatal("configured leader did not open menu")
+	}
+}
+
+func installReplyHook(t *testing.T, m *Model, body string) {
+	t.Helper()
+	runtime := lorekit.NewLuaRuntime(nil)
+	t.Cleanup(runtime.Close)
+	source := `return {profiles={test={maildir=` + strconv.Quote(m.profiles[m.activeProfile].Maildir) + `}},on_reply=function(profile, parent, mail)
+` + body + `
+	end}`
+	if err := runtime.Load(source); err != nil {
+		t.Fatal(err)
+	}
+	m.config.Runtime = runtime
+}
+
+func TestReplyRunsOnReplyHookBeforeSavingDraft(t *testing.T) {
+	m := actionModel(t)
+	installReplyHook(t, &m, `
+		if parent.message_id ~= "root" then error("parent not passed: " .. tostring(parent.message_id)) end
+		mail.body_text = mail.body_text .. "\nReviewed-by: Alice <alice@example>\n"
+		mail.headers["X-Trailer"] = "yes"`)
+	m, _ = pressModel(t, m, "space")
+	m, _ = pressModel(t, m, "r")
+	m, cmd := pressModel(t, m, "a")
+	if cmd == nil {
+		t.Fatal("reply-all did not start a draft")
+	}
+	m, _ = runCommand(t, m, cmd)
+	raws := drafts(t, m)
+	if len(raws) != 1 {
+		t.Fatalf("drafts = %d, want 1", len(raws))
+	}
+	if !strings.Contains(raws[0], "Reviewed-by: Alice <alice@example>") || !strings.Contains(raws[0], "X-Trailer: yes") {
+		t.Fatalf("on_reply changes missing from draft:\n%s", raws[0])
+	}
+}
+
+func TestForwardDoesNotRunOnReplyHook(t *testing.T) {
+	m := actionModel(t)
+	installReplyHook(t, &m, `error("on_reply must not run for forwards")`)
+	m, _ = pressModel(t, m, "space")
+	m, cmd := pressModel(t, m, "f")
+	if cmd == nil {
+		t.Fatal("forward did not start a draft")
+	}
+	m, cmd = runCommand(t, m, cmd)
+	if cmd == nil || len(drafts(t, m)) != 1 {
+		t.Fatalf("forward failed: status=%q", m.status)
+	}
+}
+
+func TestReplyHookErrorKeepsStatusAndWritesNoDraft(t *testing.T) {
+	m := actionModel(t)
+	installReplyHook(t, &m, `error("trailer helper failed")`)
+	m, _ = pressModel(t, m, "space")
+	m, _ = pressModel(t, m, "r")
+	m, cmd := pressModel(t, m, "a")
+	m, cmd = runCommand(t, m, cmd)
+	if cmd != nil {
+		t.Fatal("failing on_reply still opened an editor")
+	}
+	if !strings.Contains(m.status, "on_reply") || !strings.Contains(m.status, "trailer helper failed") {
+		t.Fatalf("status = %q", m.status)
+	}
+	if len(drafts(t, m)) != 0 {
+		t.Fatal("draft written despite hook failure")
 	}
 }
