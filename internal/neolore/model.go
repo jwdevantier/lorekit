@@ -843,6 +843,9 @@ func (m Model) View() tea.View {
 	content = styles.App.Render(content)
 	view := tea.NewView(content)
 	view.AltScreen = true
+	// Incremental repaints erase cells with the terminal's default background.
+	// Keep those erases consistent with the explicitly styled application cells.
+	view.BackgroundColor = styles.App.GetBackground()
 	view.WindowTitle = "neolore"
 	return view
 }
@@ -933,8 +936,18 @@ func (m Model) renderMail(width, height int) []string {
 	styles := m.theme.Styles()
 	fromWidth := min(24, max(10, width/5))
 	dateWidth, replyWidth := 9, 10
-	subjectWidth := max(5, width-fromWidth-dateWidth-replyWidth-9)
+	// A fixed Tags column ahead of the subject keeps subjects aligned and makes
+	// tags easy to spot while scanning. It is followed by a single space rather
+	// than a drawn rule, so the column reads as part of the subject area.
+	tagsWidth, tagGap := 0, 0
+	if m.tagsColumnVisible() {
+		tagsWidth, tagGap = tagColumnWidth, 1
+	}
+	subjectWidth := max(5, width-fromWidth-dateWidth-replyWidth-9-tagsWidth-tagGap)
 	header := fitColumn("Subject", subjectWidth) + " │ " + fitColumn("From", fromWidth) + " │ " + fitColumn("Started", dateWidth) + " │ " + fitColumn("Last Reply", replyWidth)
+	if tagsWidth > 0 {
+		header = fitColumn("Tags", tagsWidth) + " " + header
+	}
 	lines := []string{styles.ThreadHeader.Render(fitLine(header, width))}
 	for i := 0; i < height-1; i++ {
 		index := m.mailOffset + i
@@ -964,11 +977,16 @@ func (m Model) renderMail(width, height int) []string {
 		if message := firstMessage(row.Node); message != nil {
 			from = message.From
 		}
-		// The subject cell is assembled from plain segments so tag glyphs carry
-		// only a foreground color; truncation and padding therefore never have to
-		// parse escape sequences, and the row style still supplies the selection
+		// Cells are assembled from plain segments so tag glyphs carry only a
+		// foreground color; truncation and padding therefore never have to parse
+		// escape sequences, and the row style still supplies the selection
 		// background behind the glyphs.
-		cell := padSegments(truncateSegments(m.subjectSegments(prefix, subject, row.Node), subjectWidth), subjectWidth)
+		cell := make([]lineSegment, 0, 8)
+		if tagsWidth > 0 {
+			cell = append(cell, padSegments(truncateSegments(m.tagColumnSegments(row.Node), tagsWidth), tagsWidth)...)
+			cell = append(cell, lineSegment{text: " "})
+		}
+		cell = append(cell, padSegments(truncateSegments(m.subjectSegments(prefix, subject), subjectWidth), subjectWidth)...)
 		cell = append(cell, lineSegment{text: " │ " + fitColumn(from, fromWidth) + " │ " + fitColumn(relativeTime(row.Started, m.now()), dateWidth) + " │ " + fitColumn(relativeTime(row.LastReply, m.now()), replyWidth)})
 		style := styles.ThreadList
 		if active {
@@ -1140,29 +1158,44 @@ func padSegments(segments []lineSegment, width int) []lineSegment {
 	return append(segments, lineSegment{text: strings.Repeat(" ", padding)})
 }
 
+// renderSegments applies styling once per run of same-coloured segments, so a
+// row without tag glyphs emits a single styled run instead of one per cell.
 func renderSegments(segments []lineSegment, style lipgloss.Style) string {
 	var out strings.Builder
+	var run strings.Builder
+	runColor := ""
+	flush := func() {
+		if run.Len() == 0 {
+			return
+		}
+		if runColor == "" {
+			out.WriteString(style.Render(run.String()))
+		} else {
+			out.WriteString(style.Foreground(lipgloss.Color(runColor)).Render(run.String()))
+		}
+		run.Reset()
+	}
 	for _, segment := range segments {
 		if segment.text == "" {
 			continue
 		}
-		if segment.color == "" {
-			out.WriteString(style.Render(segment.text))
-			continue
+		if segment.color != runColor {
+			flush()
+			runColor = segment.color
 		}
-		out.WriteString(style.Foreground(lipgloss.Color(segment.color)).Render(segment.text))
+		run.WriteString(segment.text)
 	}
+	flush()
 	return out.String()
 }
 
-// subjectSegments lays out the indent, the row's tag glyphs, and the subject for
-// the subject column.
-func (m Model) subjectSegments(prefix, subject string, node *lorekit.ThreadNode) []lineSegment {
-	segments := make([]lineSegment, 0, 8)
+// subjectSegments lays out the tree indent and the subject for the subject
+// column.
+func (m Model) subjectSegments(prefix, subject string) []lineSegment {
+	segments := make([]lineSegment, 0, 2)
 	if prefix != "" {
 		segments = append(segments, lineSegment{text: prefix})
 	}
-	segments = append(segments, m.tagSegments(node)...)
 	return append(segments, lineSegment{text: subject})
 }
 

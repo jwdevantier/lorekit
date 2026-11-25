@@ -126,7 +126,7 @@ func TestTagMenuTogglesAndPersists(t *testing.T) {
 	}
 }
 
-func TestRenderMailShowsTagsBeforeSubject(t *testing.T) {
+func TestRenderMailShowsTagsColumn(t *testing.T) {
 	m := taggedModel(t)
 	m.tags["root"] = "!T"
 	m.tags["child"] = "?" // undefined glyph keeps the row foreground
@@ -136,12 +136,15 @@ func TestRenderMailShowsTagsBeforeSubject(t *testing.T) {
 			t.Fatalf("line %d width = %d", i, width)
 		}
 	}
+	if header := plainText(lines[0]); !strings.Contains(header, "Tags Subject") {
+		t.Fatalf("header = %q", header)
+	}
 	root := plainText(lines[1])
-	if !strings.Contains(root, "▶▾ !T subject") {
+	if !strings.Contains(root, "!T   ▶▾ subject") {
 		t.Fatalf("tagged row = %q", root)
 	}
 	child := plainText(lines[2])
-	if !strings.Contains(child, "└─ ? Re: subject") {
+	if !strings.Contains(child, "?       └─ Re: subject") {
 		t.Fatalf("undefined tag glyph row = %q", child)
 	}
 	if !strings.Contains(lines[1], "38;2;224;108;96") {
@@ -154,8 +157,19 @@ func TestRenderMailShowsTagsBeforeSubject(t *testing.T) {
 	if !strings.Contains(lines[1], "48;2;58;42;12") {
 		t.Fatalf("selection background lost behind tags: %q", lines[1])
 	}
-	if !strings.Contains(lines[0], "Subject") {
-		t.Fatalf("header = %q", plainText(lines[0]))
+}
+
+func TestTagColumnShowsAtMostFourGlyphs(t *testing.T) {
+	m := taggedModel(t)
+	m.tags["root"] = "!T?a"   // four glyphs fill the column
+	m.tags["child"] = "!T?ab" // the fifth glyph has nowhere to go
+	lines := m.renderMail(80, 10)
+	if root := plainText(lines[1]); !strings.Contains(root, "!T?a ") {
+		t.Fatalf("four glyphs = %q", root)
+	}
+	child := plainText(lines[2])
+	if !strings.Contains(child, "!T?a ") || strings.Contains(child, "!T?ab ") {
+		t.Fatalf("overflowing glyphs = %q", child)
 	}
 }
 

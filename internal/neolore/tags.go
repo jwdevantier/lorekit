@@ -115,19 +115,30 @@ func (m Model) tagsFor(node *lorekit.ThreadNode) string {
 	return m.tags[id]
 }
 
-// tagSegments renders a row's glyphs before its subject. A glyph without a
-// configured color keeps the row's foreground, so a tag whose definition was
+// tagColumnWidth is the fixed width of the Tags column. At most that many
+// glyphs are shown for a message; the rest stay stored and unrendered.
+const tagColumnWidth = 4
+
+// tagsColumnVisible hides the Tags column entirely until tags exist, either as
+// configured glyphs or as stored assignments, so mail without tags keeps the
+// width for the subject.
+func (m Model) tagsColumnVisible() bool {
+	return len(m.tagColors) > 0 || len(m.tags) > 0
+}
+
+// tagColumnSegments renders a row's glyphs for the Tags column. A glyph without
+// a configured color keeps the row's foreground, so a tag whose definition was
 // removed from the config stays visible instead of disappearing.
-func (m Model) tagSegments(node *lorekit.ThreadNode) []lineSegment {
-	glyphs := m.tagsFor(node)
-	if glyphs == "" {
-		return nil
+func (m Model) tagColumnSegments(node *lorekit.ThreadNode) []lineSegment {
+	glyphs := []rune(m.tagsFor(node))
+	if len(glyphs) > tagColumnWidth {
+		glyphs = glyphs[:tagColumnWidth]
 	}
-	segments := make([]lineSegment, 0, len([]rune(glyphs))+1)
+	segments := make([]lineSegment, 0, len(glyphs))
 	for _, glyph := range glyphs {
 		segments = append(segments, lineSegment{text: string(glyph), color: m.tagColors[glyph]})
 	}
-	return append(segments, lineSegment{text: " "})
+	return segments
 }
 
 // toggleTag flips one glyph on the selected row: it rewrites the stored string,

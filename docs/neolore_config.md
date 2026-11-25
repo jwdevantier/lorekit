@@ -161,8 +161,9 @@ tags = {
 ```
 
 Entries are `{ glyph, color }` or `{ glyph, color, label }`, in picker order.
-The glyph is the tag: it is what a tagged message stores, what the mail list
-renders before the subject, and the key that toggles it, so it must occupy
+The glyph is the tag: it is what a tagged message stores, what the fixed
+four-column Tags column ahead of the subject renders (four glyphs at most), and
+the key that toggles it, so it must occupy
 exactly one terminal column and must be unique (duplicates are rejected when
 the config loads). A glyph whose definition is removed keeps rendering in the
 row's normal foreground, so stored tags are never lost.

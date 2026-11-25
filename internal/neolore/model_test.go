@@ -204,6 +204,15 @@ func TestViewMatchesTerminalAndColumns(t *testing.T) {
 	}
 }
 
+func TestViewUsesAppBackgroundForTerminalErases(t *testing.T) {
+	m := testModel(t)
+	view := m.View()
+	want := m.theme.Styles().App.GetBackground()
+	if !reflect.DeepEqual(view.BackgroundColor, want) {
+		t.Fatalf("terminal background = %v, want app background %v", view.BackgroundColor, want)
+	}
+}
+
 func TestEmptyProfilesRender(t *testing.T) {
 	m := NewModel(&Config{Profiles: map[string]lorekit.ResolvedProfile{}, Editor: []string{"vi"}})
 	updated, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: 20})

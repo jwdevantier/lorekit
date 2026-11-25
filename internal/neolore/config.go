@@ -107,9 +107,9 @@ return {
   -- glyph IS the tag's identity: a tagged message stores only glyphs, and the
   -- glyph is also the key that toggles the tag. Color and label are presentation
   -- and can change at any time without touching stored assignments. Glyphs must
-  -- be unique and occupy one column. Tags render before the subject in the mail
-  -- list and are toggled from the leader menu (space T); delete the entries you
-  -- do not want.
+  -- be unique and occupy one column. Glyphs render in a fixed four-column Tags
+  -- column before the subject (at most four per message) and are toggled from the
+  -- leader menu (space T); delete the entries you do not want.
   tags = {
     { "!", "#E06C60", "important" },
     { "T", "#7FA6D8", "todo" },
