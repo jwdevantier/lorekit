@@ -91,6 +91,31 @@ Inside diffs, additions and deletions use `message_diff_add` and `message_diff_d
 key notation, and [Neolore Lua API](docs/neolore_lua_api.md#menus) for actions
 and callback returns.
 
+### Message tags
+
+`space T` opens the tag picker: every configured glyph is listed in its own
+color as `glyph - name  on|off` for the selected message, and pressing the glyph
+toggles that tag. The picker is its own menu (`menu_tags`), reachable from the
+`actions.tags` action, so a `setmenu(menu_root, ...)` replacement keeps it
+available by binding that action. Tagged rows render their glyphs immediately before the
+subject, so the list reads `▶▾ !T subject`. Configure them in `init.lua`:
+
+```lua
+tags = {
+  { "!", "#E06C60", "important" },
+  { "T", "#7FA6D8", "todo" },
+  { "?", "#A6C88F" },
+},
+```
+
+The glyph is the tag's whole identity, so the tag database stores only glyphs
+and colors and labels stay in the config; changing them never rewrites
+assignments. Glyphs must be one column wide and unique, and an undefined glyph
+still renders in the row's normal foreground. Tags apply to indexed mail, not
+to Drafts or Sent, and they live in `<maildir>/.lorekit/tags.db` rather than
+`index.db`, so tagging needs no reload and a rebuilt index keeps them. See
+[maildir state](docs/lorekit_maildir_state.md#tags-database).
+
 ### Live search
 
 `space s` (or `actions.search` from a custom menu binding) opens a full-width search panel docked below the sidebar and mail list. Queries are debounced and evaluated against SQLite while complete thread trees are cached per profile, so typing does not re-thread the corpus. Matching messages expand to whole threads. Esc/Enter closes the panel and retains the filter; **Ctrl+U** clears it; **Ctrl+H** opens floating syntax help. Invalid queries show a bold red error below the input and retain the last valid results.

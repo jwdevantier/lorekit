@@ -237,6 +237,7 @@ Key sequence notation is described in [neolore_config.md](neolore_config.md#key-
 * `actions.sort_last` - Sort by latest reply.
 * `actions.sort_root` - Sort by root message.
 * `actions.sort_reverse` - Reverse the current order.
+* `actions.tags` - Open the tag picker (`menu_tags`).
 
 ## Menu callback context
 

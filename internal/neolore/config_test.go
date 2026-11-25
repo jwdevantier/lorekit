@@ -27,7 +27,7 @@ func TestInitAndLoadConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"sender", "name", "email", "smtp", "gopass", `"show", "-o"`, "editor", "nvim", "+", "leader", "setmenu", "menu_root", "menu_drafts", "defkey", "defgroup", "actions.reply_all", "b4", "xdg-open", "theme", "popup_action_key", "message_view", "In-Reply-To", "lorefetch", "lei", "send_smtp", "msmtp", "---(OR)", "on_fetch", "on_send", "---@type lorekit.Config"} {
+	for _, want := range []string{"sender", "name", "email", "smtp", "gopass", `"show", "-o"`, "editor", "nvim", "+", "leader", "setmenu", "menu_root", "menu_drafts", "defkey", "defgroup", "actions.reply_all", "b4", "xdg-open", "theme", "popup_action_key", "tags", "message_view", "In-Reply-To", "lorefetch", "lei", "send_smtp", "msmtp", "---(OR)", "on_fetch", "on_send", "---@type lorekit.Config"} {
 		if !strings.Contains(string(data), want) {
 			t.Errorf("template missing %q", want)
 		}
@@ -43,6 +43,14 @@ func TestInitAndLoadConfig(t *testing.T) {
 	config.Close()
 	if len(config.Profiles) != 0 || len(config.Editor) != 2 || config.Editor[0] != "test-editor" {
 		t.Fatalf("profiles=%v editor=%v", config.Profiles, config.Editor)
+	}
+	wantTags := []TagDef{
+		{Glyph: '!', Color: "#E06C60", Label: "important"},
+		{Glyph: 'T', Color: "#7FA6D8", Label: "todo"},
+		{Glyph: '?', Color: "#A6C88F"},
+	}
+	if !reflect.DeepEqual(config.Tags, wantTags) {
+		t.Fatalf("tags = %#v", config.Tags)
 	}
 
 	custom := `defkey(menu_root, "b", function(ctx) end, "b4")

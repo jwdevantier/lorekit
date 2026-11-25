@@ -45,6 +45,18 @@ func loadProfileThreads(profile lorekit.ResolvedProfile, query string) ([]*lorek
 	return readThreads(db, query)
 }
 
+// loadProfileTags reads every tag assignment for a profile in one query. Tags
+// live outside index.db, so this neither touches nor invalidates the thread
+// cache, and tagging a message needs no refresh.
+func loadProfileTags(profile lorekit.ResolvedProfile) (map[string]string, error) {
+	db, err := lorekit.OpenTags(profile.Maildir)
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+	return lorekit.LoadTags(context.Background(), db)
+}
+
 func readThreads(db *sql.DB, query string) ([]*lorekit.ThreadNode, error) {
 	messages, err := lorekit.LoadThreadMessages(context.Background(), db)
 	if err != nil {

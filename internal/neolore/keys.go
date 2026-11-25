@@ -23,6 +23,8 @@ type whichKeyItem struct {
 	label       string
 	description string
 	node        *menuNode
+	tag         bool
+	tagColor    string
 }
 
 type whichKeyActionFinishedMsg struct {
@@ -61,6 +63,9 @@ func defaultMenus() map[string]*menuNode {
 				{key: "r", description: "reverse order", action: "sort-reverse"},
 			}},
 			{key: "v", description: "views / sidebar", action: "sidebar"},
+			// The tag picker is its own menu; this action opens it so replacing
+			// menu_root cannot make tags unreachable.
+			{key: "T", description: "tags", action: tagMenuName},
 			{key: "?", description: "help", action: "help"},
 			{key: "q", description: "quit", action: "quit"},
 		}},
@@ -73,13 +78,17 @@ func defaultMenus() map[string]*menuNode {
 	}
 }
 
-func buildMenus(definitions map[string]lorekit.MenuDefinition) (map[string]*menuNode, error) {
+func buildMenus(definitions map[string]lorekit.MenuDefinition, tagDefs []TagDef) (map[string]*menuNode, error) {
 	menus := defaultMenus()
+	menus[tagMenuName] = tagMenu(tagDefs)
 	for name, definition := range definitions {
-		if name != "root" && name != "draft" {
+		if name != "root" && name != "draft" && name != tagMenuName {
 			return nil, fmt.Errorf("unknown menu %q", name)
 		}
 		if definition.Replace {
+			if name == tagMenuName {
+				return nil, fmt.Errorf("menu tags is generated from the tags table and cannot be replaced; use defkey to add entries")
+			}
 			menus[name] = &menuNode{}
 		}
 		for _, binding := range definition.Bindings {
@@ -176,7 +185,16 @@ func (m Model) whichKeyItems() []whichKeyItem {
 		if !child.isAction() && len(child.children) == 0 {
 			continue
 		}
-		items = append(items, whichKeyItem{label: keySequenceLabel(child.key), description: child.description, node: child})
+		item := whichKeyItem{label: keySequenceLabel(child.key), description: child.description, node: child}
+		if glyph, ok := tagActionGlyph(child.action); ok {
+			item.label, item.tag, item.tagColor = tagMenuLabel(glyph), true, m.tagColors[glyph]
+			item.description = child.description + "  off"
+			if len(m.rows) > 0 && m.mailCursor >= 0 && m.mailCursor < len(m.rows) &&
+				hasTag(m.tagsFor(m.rows[m.mailCursor].Node), glyph) {
+				item.description = child.description + "  on"
+			}
+		}
+		items = append(items, item)
 	}
 	return items
 }
@@ -219,7 +237,16 @@ func (m Model) performMenuAction(action string) (tea.Model, tea.Cmd) {
 		m.sortMode = SortRootDate
 	case "sort-reverse":
 		m.reverse = !m.reverse
+	case tagMenuName:
+		if tag := m.menus[tagMenuName]; tag == nil || len(tag.children) == 0 {
+			m.status = "no tags configured; add a tags table to init.lua"
+			break
+		}
+		m.menu, m.menuPath = tagMenuName, nil
 	default:
+		if glyph, ok := tagActionGlyph(action); ok {
+			return m.toggleTag(glyph)
+		}
 		m.status = "unknown menu action: " + action
 		return m, nil
 	}

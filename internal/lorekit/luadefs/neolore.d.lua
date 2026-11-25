@@ -1,6 +1,6 @@
 ---@meta
 
----@alias lorekit.MenuName "root"|"draft"
+---@alias lorekit.MenuName "root"|"draft"|"tags"
 
 ---@class lorekit.Sender
 ---@field name? string
@@ -81,6 +81,15 @@
 ---@field loading? lorekit.Style
 ---@field error? lorekit.Style
 
+---@class lorekit.Tag
+---Single-character glyph. It identifies the tag, is stored on tagged messages,
+---and is the key that toggles the tag from the picker.
+---@field [1] string
+---Color used when rendering the glyph before a subject.
+---@field [2] string
+---Optional name shown in the picker; the glyph itself is shown when omitted.
+---@field [3]? string
+
 ---@class lorekit.MessageView
 ---@field headers? string[]
 
@@ -92,6 +101,9 @@
 ---@field margin_column? integer
 ---@field ui_scale? number
 ---@field theme? lorekit.Theme
+---Message tags in menu order. The glyph is the tag's identity and the key that
+---toggles it; color and the optional label are presentation.
+---@field tags? lorekit.Tag[]
 ---@field message_view? lorekit.MessageView
 ---@field profiles? table<string, lorekit.Profile>
 ---@field on_fetch? fun(profile: string, maildir: string): boolean|nil
@@ -145,6 +157,7 @@ config = {}
 ---@field sort_last? fun(ctx?: lorekit.Context): lorekit.Action
 ---@field sort_root? fun(ctx?: lorekit.Context): lorekit.Action
 ---@field sort_reverse? fun(ctx?: lorekit.Context): lorekit.Action
+---@field tags? fun(ctx?: lorekit.Context): lorekit.Action
 
 ---Root-menu identifier.
 ---@type lorekit.MenuName
@@ -153,6 +166,11 @@ menu_root = "root"
 ---Drafts-menu identifier.
 ---@type lorekit.MenuName
 menu_drafts = "draft"
+
+---Tag-picker menu identifier. Its entries are generated from the `tags` table;
+---defkey() may add entries but setmenu() cannot replace it.
+---@type lorekit.MenuName
+menu_tags = "tags"
 
 ---Built-in menu actions.
 ---@type lorekit.Actions

@@ -25,6 +25,7 @@ const initTemplate = `-- Neolore configuration. Lua is evaluated with Lua 5.5 (g
 --   { "Sf", actions.sort_root, "by first message" },
 --   { "Sr", actions.sort_reverse, "reverse order" },
 --   { "v", actions.sidebar, "views / sidebar" },
+--   { "T", actions.tags, "tags" },
 --   { "?", actions.help, "help" },
 --   { "q", actions.quit, "quit" },
 -- })
@@ -34,6 +35,19 @@ const initTemplate = `-- Neolore configuration. Lua is evaluated with Lua 5.5 (g
 --   { "q", actions.save_draft, "save as draft" },
 --   { "d", actions.discard_draft, "discard message" },
 -- })
+
+-- The tag picker is its own menu, menu_tags, opened by actions.tags (the "T"
+-- entry above). Its entries are generated from the tags table below, in that
+-- order, and render as glyph - name  on|off, where name is the optional label
+-- or the glyph itself when there is none:
+--   ! - important  on
+--   T - todo  off
+-- Pressing a glyph toggles that tag on the selected message; esc closes.
+-- Replacing menu_root drops the default "T" binding, so re-add actions.tags
+-- above. defkey() may add entries to menu_tags; setmenu() cannot replace it.
+-- defkey(menu_tags, "p", function(ctx)
+--   return sh({ "b4", "am", ctx.id }, { cwd = "/path/to/linux" })
+-- end, "apply patch")
 
 -- Add groups and keys without replacing the built-in menus. Callbacks receive
 -- the selected message as ctx; ctx.id is its bare Message-ID and ctx.raw is
@@ -88,6 +102,19 @@ return {
   --   popup = { bg = "#16191D", border = "rounded", border_fg = "#D78700" },
   --   sidebar_selected = { bg = "#3A2A0C", bold = true }, -- active pane selection
   -- },
+
+  -- Message tags, in menu order. Each entry is { glyph, color [, label] }. The
+  -- glyph IS the tag's identity: a tagged message stores only glyphs, and the
+  -- glyph is also the key that toggles the tag. Color and label are presentation
+  -- and can change at any time without touching stored assignments. Glyphs must
+  -- be unique and occupy one column. Tags render before the subject in the mail
+  -- list and are toggled from the leader menu (space T); delete the entries you
+  -- do not want.
+  tags = {
+    { "!", "#E06C60", "important" },
+    { "T", "#7FA6D8", "todo" },
+    { "?", "#A6C88F" },
+  },
 
   -- Ordered headers shown by the floating message reader.
   -- message_view = {
@@ -168,6 +195,7 @@ type Config struct {
 	ProfileOrder   []string
 	Editor         []string
 	Theme          Theme
+	Tags           []TagDef
 	MessageHeaders []string
 	Leader         string
 	Menus          map[string]*menuNode
@@ -275,7 +303,17 @@ func LoadConfig() (*Config, error) {
 	if leader == "" {
 		leader = "space"
 	}
-	menus, err := buildMenus(vm.MenuDefinitions())
+	tagConfig, err := vm.TagDefinitions()
+	if err != nil {
+		vm.Close()
+		return nil, err
+	}
+	tags, err := BuildTagDefs(tagConfig)
+	if err != nil {
+		vm.Close()
+		return nil, err
+	}
+	menus, err := buildMenus(vm.MenuDefinitions(), tags)
 	if err != nil {
 		vm.Close()
 		return nil, err
@@ -289,7 +327,7 @@ func LoadConfig() (*Config, error) {
 		headers = append([]string(nil), DefaultMessageHeaders...)
 	}
 	profileOrder := vm.ProfileOrder()
-	return &Config{Dir: dir, Path: path, Runtime: lorekit.NewLuaWorker(vm), Profiles: profiles, ProfileOrder: profileOrder, Editor: editor, Theme: theme, MessageHeaders: headers, Leader: leader, Menus: menus, LuaDefsWarning: luaDefsWarning}, nil
+	return &Config{Dir: dir, Path: path, Runtime: lorekit.NewLuaWorker(vm), Profiles: profiles, ProfileOrder: profileOrder, Editor: editor, Theme: theme, Tags: tags, MessageHeaders: headers, Leader: leader, Menus: menus, LuaDefsWarning: luaDefsWarning}, nil
 }
 
 func (c *Config) Close() {

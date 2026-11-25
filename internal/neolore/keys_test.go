@@ -15,7 +15,7 @@ func installMenuConfig(t *testing.T, m *Model, source string) {
 	if err := runtime.Load(source); err != nil {
 		t.Fatal(err)
 	}
-	menus, err := buildMenus(runtime.MenuDefinitions())
+	menus, err := buildMenus(runtime.MenuDefinitions(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -259,7 +259,7 @@ func TestCommentedDefaultMenuSpecMatchesBuiltins(t *testing.T) {
 	if err := vm.Load(source.String()); err != nil {
 		t.Fatal(err)
 	}
-	menus, err := buildMenus(vm.MenuDefinitions())
+	menus, err := buildMenus(vm.MenuDefinitions(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -290,7 +290,7 @@ func TestMenuOverlayRejectsDefaultPrefixConflicts(t *testing.T) {
 		if err := vm.Load(source); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := buildMenus(vm.MenuDefinitions()); err == nil {
+		if _, err := buildMenus(vm.MenuDefinitions(), nil); err == nil {
 			vm.Close()
 			t.Fatalf("expected default-prefix conflict for %s", source)
 		}

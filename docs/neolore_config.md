@@ -35,6 +35,8 @@ LuaLS config exists.
     * Menu leader key. Default `space`.
 * `theme` (table)
     * Semantic UI style overrides.
+* `tags` (array)
+    * Message tags in menu order, each `{ glyph, color [, label] }`.
 * `message_view` (table)
     * Header order in the message reader.
 * `profiles` (table)
@@ -148,6 +150,31 @@ whichkey_panel whichkey_arrow whichkey_footer
 
 `popup_action_key` inherits from `action_key`.
 
+### `tags`
+
+```lua
+tags = {
+  { "!", "#E06C60", "important" },
+  { "T", "#7FA6D8", "todo" },
+  { "?", "#A6C88F" },
+},
+```
+
+Entries are `{ glyph, color }` or `{ glyph, color, label }`, in picker order.
+The glyph is the tag: it is what a tagged message stores, what the mail list
+renders before the subject, and the key that toggles it, so it must occupy
+exactly one terminal column and must be unique (duplicates are rejected when
+the config loads). A glyph whose definition is removed keeps rendering in the
+row's normal foreground, so stored tags are never lost.
+
+Tag definitions never enter the tag database, which means restyling a color or
+adding a label does not rewrite stored assignments. Toggle a tag on the
+selected message from the leader menu: `space` then `T`, then the glyph. Each
+entry reads `glyph - name  on|off`, using the label when there is one and the
+glyph itself otherwise; tagging again untags, and Esc closes the menu. Tags
+apply to indexed mail, not to Drafts or Sent. Storage is described in
+[lorekit_maildir_state.md](lorekit_maildir_state.md#tags-database).
+
 ### `message_view`
 
 ```lua
@@ -217,13 +244,27 @@ calls. Use `defkey()` and `defgroup()` for incremental changes. Use `setmenu()`
 only to replace a complete menu.
 
 `menu_root` is used in the mail list and message reader. `menu_drafts` is used
-in the Drafts view. They are independent.
+in the Drafts view. `menu_tags` is the tag picker, whose entries are generated
+from the `tags` table: `defkey()` may add entries to it, but `setmenu()` cannot
+replace it. They are independent.
 
 ```lua
 defgroup(menu_root, "b", "b4")
 defkey(menu_root, "bb", function(ctx)
   return sh({ "b4", "am", ctx.id }, { cwd = "/home/me/src/linux" })
 end, "apply patch")
+```
+
+The default root binding for the picker is `T`, an entry for `actions.tags`.
+Replacing `menu_root` with `setmenu()` discards it, so bind the action wherever
+you want the picker:
+
+```lua
+setmenu(menu_root, {
+  -- ...
+  { "T", actions.tags, "tags" },
+  { "q", actions.quit, "quit" },
+})
 ```
 
 `defkey(menu, sequence, handler [, description])` adds or replaces an action at

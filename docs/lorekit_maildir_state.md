@@ -83,6 +83,31 @@ use `lorekit index` to update the index.
 
 The index uses WAL, `synchronous=NORMAL`, and one transaction per index run.
 
+## Tags database
+
+Message tags are authored data and live in a separate database:
+
+```text
+<maildir>/.lorekit/tags.db
+```
+
+```sql
+CREATE TABLE mail_tag (
+    message_id TEXT PRIMARY KEY,
+    tags TEXT NOT NULL
+);
+```
+
+* `message_id` - Bare Message-ID, matching `mail_ndx.message_id`.
+* `tags` - Ordered glyphs, for example `!T`. The glyph is the tag; its color is
+  config, not data. Rows are deleted when the last glyph is removed, so the
+  table stays proportional to the number of tagged messages.
+
+`index.db` is derived from the maildir and may be deleted and rebuilt; `tags.db`
+is not. Recreating the index never touches it, and a version bump cannot drop
+it. Nothing in the program deletes the table; future schema changes must ALTER
+it in place.
+
 ### `mail_ndx`
 
 ```sql

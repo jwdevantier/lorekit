@@ -139,3 +139,64 @@ func TestLuaMenuValidation(t *testing.T) {
 		})
 	}
 }
+
+func TestLuaTagDefinitions(t *testing.T) {
+	vm := NewLuaRuntime(nil)
+	defer vm.Close()
+	if err := vm.Load(`return { tags = {
+		{ "T", "#7FA6D8", "todo" },
+		{ "!", "#E06C60" },
+	} }`); err != nil {
+		t.Fatal(err)
+	}
+	defs, err := vm.TagDefinitions()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []TagDefinition{{Glyph: 'T', Color: "#7FA6D8", Label: "todo"}, {Glyph: '!', Color: "#E06C60"}}
+	if !reflect.DeepEqual(defs, want) {
+		t.Fatalf("definitions = %#v, want %#v", defs, want)
+	}
+}
+
+func TestLuaTagDefinitionsDefaultsAndValidation(t *testing.T) {
+	vm := NewLuaRuntime(nil)
+	defer vm.Close()
+	if err := vm.Load(`return { profiles = {} }`); err != nil {
+		t.Fatal(err)
+	}
+	defs, err := vm.TagDefinitions()
+	if err != nil || len(defs) != 0 {
+		t.Fatalf("definitions = %#v err=%v", defs, err)
+	}
+
+	tests := []struct {
+		name   string
+		config string
+		want   string
+	}{
+		{name: "map form", config: `return { tags = { ["!"] = "#fff" } }`, want: "array of { glyph, color [, label] }"},
+		{name: "multi character glyph", config: `return { tags = { { "!!", "#fff" } } }`, want: "single character"},
+		{name: "longer glyph", config: `return { tags = { { "tag", "#fff" } } }`, want: "single character"},
+		{name: "duplicate glyph", config: `return { tags = { { "!", "#fff" }, { "T", "#fff" }, { "!", "#000" } } }`, want: `tags[3] glyph "!" duplicates tags[1]`},
+		{name: "non string color", config: `return { tags = { { "!", 42 } } }`, want: "color must be a non-empty string"},
+		{name: "empty color", config: `return { tags = { { "!", " " } } }`, want: "color must be a non-empty string"},
+		{name: "empty label", config: `return { tags = { { "!", "#fff", "" } } }`, want: "label must be a non-empty string"},
+		{name: "non string label", config: `return { tags = { { "!", "#fff", 7 } } }`, want: "label must be a non-empty string"},
+		{name: "entry not a table", config: `return { tags = { "!" } }`, want: "must be a table"},
+		{name: "missing color", config: `return { tags = { { "!" } } }`, want: "{ glyph, color }"},
+		{name: "too many fields", config: `return { tags = { { "!", "#fff", "todo", "extra" } } }`, want: "{ glyph, color, label }"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			vm := NewLuaRuntime(nil)
+			defer vm.Close()
+			if err := vm.Load(test.config); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := vm.TagDefinitions(); err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("error = %v, want substring %q", err, test.want)
+			}
+		})
+	}
+}

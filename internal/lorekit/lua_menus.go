@@ -50,12 +50,14 @@ var builtinMenuActions = map[string]string{
 	"search":     "search",
 	"send-draft": "send_draft", "edit-draft": "edit_draft", "save-draft": "save_draft", "discard-draft": "discard_draft",
 	"sort-last": "sort_last", "sort-root": "sort_root", "sort-reverse": "sort_reverse",
+	"tags": "tags",
 }
 
 func (vm *LuaRuntime) installMenuBuiltins() {
 	env := vm.r.GlobalEnv()
 	env.Set(rt.StringValue("menu_root"), rt.StringValue("root"))
 	env.Set(rt.StringValue("menu_drafts"), rt.StringValue("draft"))
+	env.Set(rt.StringValue("menu_tags"), rt.StringValue("tags"))
 	actions := rt.NewTable()
 	vm.actionHandlers = make(map[rt.Callable]string)
 	for action, name := range builtinMenuActions {
@@ -75,8 +77,8 @@ func (vm *LuaRuntime) installMenuBuiltins() {
 }
 
 func menuByName(name string) error {
-	if name != "root" && name != "draft" {
-		return fmt.Errorf("unknown menu %q (use menu_root or menu_drafts)", name)
+	if name != "root" && name != "draft" && name != "tags" {
+		return fmt.Errorf("unknown menu %q (use menu_root, menu_drafts, or menu_tags)", name)
 	}
 	return nil
 }
@@ -165,6 +167,9 @@ func (vm *LuaRuntime) setMenuBuiltin(t *rt.Thread, c *rt.GoCont) (rt.Cont, error
 	}
 	if err := menuByName(name); err != nil {
 		return nil, fmt.Errorf("setmenu: %w", err)
+	}
+	if name == "tags" {
+		return nil, fmt.Errorf("setmenu: menu_tags entries are generated from the tags table; use defkey to add entries")
 	}
 	spec, err := c.TableArg(1)
 	if err != nil {

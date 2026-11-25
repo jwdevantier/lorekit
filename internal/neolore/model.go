@@ -42,6 +42,8 @@ type threadsLoadedMsg struct {
 	request         int
 	roots           []*lorekit.ThreadNode
 	draftPaths      map[*lorekit.ThreadNode]string
+	tags            map[string]string
+	tagsErr         error
 	selectDraftPath string
 	openDraftMenu   bool
 	err             error
@@ -125,6 +127,8 @@ type Model struct {
 
 	roots        []*lorekit.ThreadNode
 	rows         []MailRow
+	tags         map[string]string
+	tagColors    map[rune]string
 	mailCursor   int
 	mailOffset   int
 	sortMode     SortMode
@@ -161,11 +165,15 @@ func NewModel(config *Config) Model {
 	}
 	menus := config.Menus
 	if menus == nil {
-		menus, _ = buildMenus(nil)
+		menus, _ = buildMenus(nil, config.Tags)
+	}
+	tagColors := make(map[rune]string, len(config.Tags))
+	for _, def := range config.Tags {
+		tagColors[def.Glyph] = def.Color
 	}
 	m := Model{
 		config: config, theme: theme, leader: config.Leader, width: 100, height: 30, now: time.Now, menus: menus,
-		sidebar: true, profiles: config.Profiles, sortMode: SortLastReply,
+		sidebar: true, profiles: config.Profiles, sortMode: SortLastReply, tags: make(map[string]string), tagColors: tagColors,
 		collapsed: make(map[*lorekit.ThreadNode]bool), draftPaths: make(map[*lorekit.ThreadNode]string), threadCache: make(map[string]*profileCacheEntry), fetchQueue: make(chan fetchProgressMsg, 32),
 		status: "Ctrl+B sidebar · Tab pane · ? help",
 	}
@@ -271,7 +279,8 @@ func (m Model) load(label, query, title string, drafts bool, request int) tea.Cm
 		} else {
 			roots, err = m.profileThreads(profile, query)
 		}
-		return threadsLoadedMsg{request: request, roots: roots, draftPaths: paths, err: err}
+		tags, tagsErr := loadProfileTags(profile)
+		return threadsLoadedMsg{request: request, roots: roots, draftPaths: paths, tags: tags, tagsErr: tagsErr, err: err}
 	}
 }
 
@@ -301,6 +310,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.roots, m.baseRoots, m.draftPaths = msg.roots, msg.roots, msg.draftPaths
+		if msg.tags != nil {
+			m.tags = msg.tags
+		}
 		m.filterQuery = ""
 		m.collapsed = make(map[*lorekit.ThreadNode]bool)
 		m.mailCursor, m.mailOffset = 0, 0
@@ -309,6 +321,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.status = fmt.Sprintf("%s · 0 threads · no matches for %q", m.activeTitle, m.activeQuery)
 		} else {
 			m.status = fmt.Sprintf("%s · %d threads · %s · %s", m.activeTitle, len(m.roots), m.sortMode, sortDirection(m.reverse))
+		}
+		if msg.tagsErr != nil {
+			m.status = "tags: " + msg.tagsErr.Error()
 		}
 		if msg.selectDraftPath != "" {
 			for i, row := range m.rows {
@@ -928,7 +943,7 @@ func (m Model) renderMail(width, height int) []string {
 			continue
 		}
 		row := m.rows[index]
-		subject := firstSubject(row.Node)
+		subject := sanitizeCell(firstSubject(row.Node))
 		prefix := strings.Repeat("  ", row.Depth)
 		if len(row.Node.Children) > 0 {
 			if m.collapsed[row.Node] {
@@ -949,14 +964,17 @@ func (m Model) renderMail(width, height int) []string {
 		if message := firstMessage(row.Node); message != nil {
 			from = message.From
 		}
-		line := fitColumn(prefix+subject, subjectWidth) + " │ " + fitColumn(from, fromWidth) + " │ " + fitColumn(relativeTime(row.Started, m.now()), dateWidth) + " │ " + fitColumn(relativeTime(row.LastReply, m.now()), replyWidth)
-		plain := fitLine(line, width)
+		// The subject cell is assembled from plain segments so tag glyphs carry
+		// only a foreground color; truncation and padding therefore never have to
+		// parse escape sequences, and the row style still supplies the selection
+		// background behind the glyphs.
+		cell := padSegments(truncateSegments(m.subjectSegments(prefix, subject, row.Node), subjectWidth), subjectWidth)
+		cell = append(cell, lineSegment{text: " │ " + fitColumn(from, fromWidth) + " │ " + fitColumn(relativeTime(row.Started, m.now()), dateWidth) + " │ " + fitColumn(relativeTime(row.LastReply, m.now()), replyWidth)})
+		style := styles.ThreadList
 		if active {
-			plain = styles.ThreadSelected.Render(plain)
-		} else {
-			plain = styles.ThreadList.Render(plain)
+			style = styles.ThreadSelected
 		}
-		lines = append(lines, plain)
+		lines = append(lines, renderSegments(padSegments(truncateSegments(cell, width), width), style))
 	}
 	return lines
 }
@@ -993,25 +1011,35 @@ func (m Model) renderWhichKey() string {
 	styles := m.theme.Styles()
 	breadcrumb := m.menu
 	menuItems := m.whichKeyItems()
-	items := make([][2]string, 0, len(menuItems))
-	for _, item := range menuItems {
-		items = append(items, [2]string{item.label, item.description})
-	}
 	columns := min(3, max(1, m.width/35))
-	rows := (len(items) + columns - 1) / columns
+	rows := (len(menuItems) + columns - 1) / columns
 	columnWidth := max(12, (m.width-2)/columns)
 	lines := make([]string, 0, rows+1)
 	for row := 0; row < rows; row++ {
 		var line strings.Builder
 		for column := 0; column < columns; column++ {
 			index := column*rows + row
-			if index >= len(items) {
+			if index >= len(menuItems) {
 				continue
 			}
-			item := items[index]
-			key := fitLine(item[0], 2)
-			description := fitLine(item[1], max(1, columnWidth-7))
-			cell := styles.PopupActionKey.Render(key) + styles.WhichKeyArrow.Render(" → ") + styles.PopupDescription.Render(description)
+			item := menuItems[index]
+			key := fitLine(item.label, 2)
+			if item.tag {
+				// Tag keys are always one column wide; padding them only adds a gap.
+				key = item.label
+			}
+			description := fitLine(item.description, max(1, columnWidth-7))
+			keyStyle := styles.PopupActionKey
+			if item.tagColor != "" {
+				// A tag glyph keeps its own color so the picker matches the list rows.
+				keyStyle = keyStyle.Foreground(lipgloss.Color(item.tagColor))
+			}
+			separator := " → "
+			if item.tag {
+				// Tag entries read glyph - name, then the state on the selection.
+				separator = " - "
+			}
+			cell := keyStyle.Render(key) + styles.WhichKeyArrow.Render(separator) + styles.PopupDescription.Render(description)
 			line.WriteString(cell)
 			if padding := columnWidth - lipgloss.Width(cell); padding > 0 {
 				line.WriteString(styles.WhichKeyPanel.Render(strings.Repeat(" ", padding)))
@@ -1043,9 +1071,99 @@ func overlayCenter(base, popup string) string {
 }
 
 func fitColumn(value string, width int) string {
-	value = strings.ReplaceAll(value, "\r", " ")
-	value = strings.ReplaceAll(value, "\n", " ")
+	value = sanitizeCell(value)
 	return fitLine(value, width)
+}
+
+func sanitizeCell(value string) string {
+	value = strings.ReplaceAll(value, "\r", " ")
+	return strings.ReplaceAll(value, "\n", " ")
+}
+
+// lineSegment is a run of plain text with an optional foreground color. Text is
+// kept unstyled while a line is assembled, so width fitting never splits an
+// escape sequence; styling is applied once, per segment, at the end.
+type lineSegment struct {
+	text  string
+	color string
+}
+
+func segmentsWidth(segments []lineSegment) int {
+	width := 0
+	for _, segment := range segments {
+		width += lipgloss.Width(segment.text)
+	}
+	return width
+}
+
+// truncateSegments keeps leading segments that fit width, trimming the runes of
+// the segment that straddles the boundary.
+func truncateSegments(segments []lineSegment, width int) []lineSegment {
+	if width <= 0 {
+		return nil
+	}
+	kept := make([]lineSegment, 0, len(segments))
+	used := 0
+	for _, segment := range segments {
+		available := width - used
+		if available <= 0 {
+			break
+		}
+		if lipgloss.Width(segment.text) <= available {
+			kept = append(kept, segment)
+			used += lipgloss.Width(segment.text)
+			continue
+		}
+		text := segment.text
+		for lipgloss.Width(text) > available && text != "" {
+			runes := []rune(text)
+			text = string(runes[:len(runes)-1])
+		}
+		kept = append(kept, lineSegment{text: text, color: segment.color})
+		break
+	}
+	return kept
+}
+
+// padSegments fills a row to width, extending the last plain segment so the
+// padding inherits the row style (and thus the selection background).
+func padSegments(segments []lineSegment, width int) []lineSegment {
+	padding := width - segmentsWidth(segments)
+	if padding <= 0 {
+		return segments
+	}
+	last := len(segments) - 1
+	if last >= 0 && segments[last].color == "" {
+		segments[last].text += strings.Repeat(" ", padding)
+		return segments
+	}
+	return append(segments, lineSegment{text: strings.Repeat(" ", padding)})
+}
+
+func renderSegments(segments []lineSegment, style lipgloss.Style) string {
+	var out strings.Builder
+	for _, segment := range segments {
+		if segment.text == "" {
+			continue
+		}
+		if segment.color == "" {
+			out.WriteString(style.Render(segment.text))
+			continue
+		}
+		out.WriteString(style.Foreground(lipgloss.Color(segment.color)).Render(segment.text))
+	}
+	return out.String()
+}
+
+// subjectSegments lays out the indent, the row's tag glyphs, and the subject for
+// the subject column.
+func (m Model) subjectSegments(prefix, subject string, node *lorekit.ThreadNode) []lineSegment {
+	segments := make([]lineSegment, 0, 8)
+	if prefix != "" {
+		segments = append(segments, lineSegment{text: prefix})
+	}
+	segments = append(segments, m.tagSegments(node)...)
+	return append(segments, lineSegment{text: subject})
 }
 
 func fitLine(value string, width int) string {
@@ -1080,7 +1198,7 @@ func fitScreen(content string, width, height int) string {
 	return strings.Join(lines, "\n")
 }
 
-const helpText = `space        which-key menu (then s to search, S to sort)
+const helpText = `space        which-key menu (then s to search, S to sort, T to tag)
 ctrl+b       toggle profile sidebar
 tab          switch sidebar/mail focus
 j/k, arrows  move selection
@@ -1089,6 +1207,7 @@ ctrl+u/d     half-page up/down
 h / l        collapse / expand thread
 enter        open profile/view/draft or read message
 e            edit selected draft
+space T      tag menu: press a glyph to toggle it
 space        draft actions when a saved draft is selected
 u            sort roots by last reply (default)
 r            sort roots by root message date
