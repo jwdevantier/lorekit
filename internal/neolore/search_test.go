@@ -73,7 +73,7 @@ func runSearch(t *testing.T, m Model, cmd tea.Cmd) Model {
 	if cmd == nil {
 		t.Fatal("no search evaluation scheduled")
 	}
-	message := cmd()
+	message := runCmd(t, cmd)
 	updated, eval := m.Update(message)
 	m = updated.(Model)
 	if eval == nil {

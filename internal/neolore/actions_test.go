@@ -53,7 +53,7 @@ func runCommand(t *testing.T, m Model, cmd tea.Cmd) (Model, tea.Cmd) {
 	if cmd == nil {
 		t.Fatal("expected a command")
 	}
-	updated, next := m.Update(cmd())
+	updated, next := m.Update(runCmd(t, cmd))
 	return updated.(Model), next
 }
 
@@ -130,12 +130,12 @@ func TestMessageActionsHandleEmptySelection(t *testing.T) {
 	m, _ = pressModel(t, m, "space")
 	m, _ = pressModel(t, m, "r")
 	m, cmd := pressModel(t, m, "a")
-	if cmd != nil || m.menu != "" || m.status != errNoMessageSelected.Error() {
+	if cmd == nil || m.menu != "" || m.status != errNoMessageSelected.Error() {
 		t.Fatalf("menu=%q status=%q", m.menu, m.status)
 	}
 	m, _ = pressModel(t, m, "space")
 	m, cmd = pressModel(t, m, "f")
-	if cmd != nil || m.status != errNoMessageSelected.Error() {
+	if cmd == nil || m.status != errNoMessageSelected.Error() {
 		t.Fatalf("forward status=%q", m.status)
 	}
 }

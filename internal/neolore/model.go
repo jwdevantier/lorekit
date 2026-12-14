@@ -124,6 +124,7 @@ type Model struct {
 	showingSent   bool
 	request       int
 	loading       bool
+	settled       bool // the first view load has replaced the startup placeholder
 
 	roots        []*lorekit.ThreadNode
 	rows         []MailRow
@@ -294,7 +295,50 @@ func (m Model) loadEditedDraft(path string) tea.Cmd {
 	}
 }
 
+// frameShape is the geometry of one rendered frame. The terminal renderer
+// repaints incrementally, cell by cell, which means a frame whose shape changed
+// (a bottom panel opening or closing, the sidebar toggling, a popup appearing)
+// can leave cells behind at the boundary of the old layout. Repainting the whole
+// screen whenever the shape changes keeps that class of artifact out.
+type frameShape struct {
+	width, height int
+	body          int
+	sidebar       bool
+	popup         string
+}
+
+// frameShape reports the shape [Model.View] will render for the current state.
+// The body height already folds in the search panel and which-key panel heights,
+// so a panel that appears, disappears or changes size always changes the shape.
+func (m Model) frameShape() frameShape {
+	shape := frameShape{width: m.width, height: m.height, body: m.bodyHeight(), sidebar: m.sidebar}
+	switch {
+	case m.reader != nil:
+		shape.popup = "reader"
+	case m.searchHelp:
+		shape.popup = "search-help"
+	case m.help:
+		shape.popup = "help"
+	}
+	return shape
+}
+
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	shape := m.frameShape()
+	updated, cmd := m.update(msg)
+	next := updated.(Model)
+	if shape == next.frameShape() {
+		return next, cmd
+	}
+	// Repaint the frame from scratch on any layout change, even when the update
+	// also scheduled work of its own; the two are independent.
+	if cmd == nil {
+		return next, tea.ClearScreen
+	}
+	return next, tea.Batch(cmd, tea.ClearScreen)
+}
+
+func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
@@ -337,6 +381,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					break
 				}
 			}
+		}
+		// The first frame is drawn at the placeholder size before the terminal
+		// size and the mail are known. Repaint it from scratch once the real
+		// frame lands, so nothing from the placeholder frame survives.
+		if !m.settled {
+			m.settled = true
+			return m, tea.ClearScreen
 		}
 		return m, nil
 	case luaEventMsg:
@@ -831,16 +882,25 @@ func (m Model) editor(path string) tea.Cmd {
 func (m Model) View() tea.View {
 	styles := m.theme.Styles()
 	content := m.render()
+	// Popups are clipped to the screen before they are composited: a popup
+	// taller or wider than the terminal makes the whole frame outgrow the
+	// terminal, which is what lets a repaint leave rows behind.
 	if m.help {
-		content = overlayCenter(content, styles.Popup.Render(styles.PopupTitle.Render("NEOLORE KEYS")+"\n\n"+styles.Help.Render(helpText)))
+		content = overlayCenter(content, fitPopup(styles.Popup.Render(styles.PopupTitle.Render("NEOLORE KEYS")+"\n\n"+styles.Help.Render(helpText)), m.width, m.height))
 	}
 	if m.searchHelp {
-		content = overlayCenter(content, styles.Popup.Render(styles.PopupTitle.Render("SEARCH SYNTAX")+"\n\n"+styles.Help.Render(searchSyntaxHelp)))
+		content = overlayCenter(content, fitPopup(styles.Popup.Render(styles.PopupTitle.Render("SEARCH SYNTAX")+"\n\n"+styles.Help.Render(searchSyntaxHelp)), m.width, m.height))
 	}
 	if m.reader != nil {
-		content = overlayCenter(content, m.renderReader())
+		content = overlayCenter(content, fitPopup(m.renderReader(), m.width, m.height))
 	}
 	content = styles.App.Render(content)
+	if m.width > 0 && m.height > 0 {
+		// Every cell of the terminal belongs to the frame. A frame that is a
+		// line short (or a column wide) makes the renderer wrap or erase cells
+		// it never drew, so hold the frame to the exact terminal size.
+		content = fitScreen(content, m.width, m.height)
+	}
 	view := tea.NewView(content)
 	view.AltScreen = true
 	// Incremental repaints erase cells with the terminal's default background.
@@ -848,6 +908,18 @@ func (m Model) View() tea.View {
 	view.BackgroundColor = styles.App.GetBackground()
 	view.WindowTitle = "neolore"
 	return view
+}
+
+func (m Model) bodyHeight() int {
+	searchHeight := 0
+	if m.searchActive {
+		searchHeight = lipgloss.Height(m.renderSearchPanel())
+	}
+	menuHeight := 0
+	if m.menu != "" {
+		menuHeight = lipgloss.Height(m.renderWhichKey())
+	}
+	return max(1, m.height-searchHeight-1-max(1, menuHeight))
 }
 
 func (m Model) render() string {
@@ -869,8 +941,15 @@ func (m Model) render() string {
 	mailWidth := m.width
 	var lines []string
 	if m.sidebar {
+		// The sidebar, its separator and the mail pane have to add up to the
+		// frame width; otherwise the row is wider than the terminal and the
+		// terminal wraps it onto the next physical line.
 		sidebarWidth := min(30, max(18, m.width/4))
-		mailWidth = max(10, m.width-sidebarWidth-3)
+		mailWidth = m.width - sidebarWidth - 3
+		if mailWidth < 10 {
+			sidebarWidth = max(4, m.width-13)
+			mailWidth = max(1, m.width-sidebarWidth-3)
+		}
 		sidebar := m.renderSidebar(sidebarWidth, bodyHeight)
 		mail := m.renderMail(mailWidth, bodyHeight)
 		for i := 0; i < bodyHeight; i++ {
@@ -921,7 +1000,7 @@ func (m Model) renderSidebar(width, height int) []string {
 		} else {
 			label = " " + label
 		}
-		line := fitLine(label, width)
+		line := fitColumn(label, width)
 		if active {
 			line = styles.SidebarSelected.Render(line)
 		} else {
@@ -1000,7 +1079,7 @@ func (m Model) renderMail(width, height int) []string {
 func (m Model) renderReader() string {
 	styles := m.theme.Styles()
 	width, height := m.readerDimensions()
-	title := styles.PopupTitle.Render(fitLine(" "+m.reader.title, width))
+	title := styles.PopupTitle.Render(fitColumn(" "+m.reader.title, width))
 	body := m.reader.render(width, height, styles)
 	return styles.Popup.Render(title + "\n" + body)
 }
@@ -1041,12 +1120,12 @@ func (m Model) renderWhichKey() string {
 				continue
 			}
 			item := menuItems[index]
-			key := fitLine(item.label, 2)
+			key := fitColumn(item.label, 2)
 			if item.tag {
 				// Tag keys are always one column wide; padding them only adds a gap.
 				key = item.label
 			}
-			description := fitLine(item.description, max(1, columnWidth-7))
+			description := fitColumn(item.description, max(1, columnWidth-7))
 			keyStyle := styles.PopupActionKey
 			if item.tagColor != "" {
 				// A tag glyph keeps its own color so the picker matches the list rows.
@@ -1072,7 +1151,7 @@ func (m Model) renderWhichKey() string {
 	if m.leader == "space" {
 		leader = "SPC"
 	}
-	lines = append(lines, styles.WhichKeyFooter.Render(leader+"- neolore "+breadcrumb+"  ·  esc close"))
+	lines = append(lines, styles.WhichKeyFooter.Render(fitColumn(leader+"- neolore "+breadcrumb+"  ·  esc close", m.width-2)))
 	return styles.WhichKeyPanel.Padding(0, 1).Width(m.width).Render(strings.Join(lines, "\n"))
 }
 
@@ -1093,9 +1172,30 @@ func fitColumn(value string, width int) string {
 	return fitLine(value, width)
 }
 
+// fitPopup clips a popup to the screen so compositing it cannot make the frame
+// larger than the terminal. Clipping is ANSI aware; truncating the rendered
+// string by runes could cut an escape sequence in half.
+func fitPopup(popup string, width, height int) string {
+	if width <= 0 || height <= 0 {
+		return popup
+	}
+	popup = lipgloss.NewStyle().MaxWidth(width).MaxHeight(height).Render(popup)
+	return popup
+}
+
+// sanitizeCell makes a value safe to place in one terminal cell: newlines and
+// carriage returns become spaces, and control characters (notably tabs, which
+// would make the terminal jump to its next tab stop while the frame accounting
+// still counts a single cell) are replaced rather than written out.
 func sanitizeCell(value string) string {
-	value = strings.ReplaceAll(value, "\r", " ")
-	return strings.ReplaceAll(value, "\n", " ")
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r == '\t', r < 0x20, r == 0x7f, r >= 0x80 && r <= 0x9f:
+			return ' '
+		default:
+			return r
+		}
+	}, value)
 }
 
 // lineSegment is a run of plain text with an optional foreground color. Text is

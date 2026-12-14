@@ -91,7 +91,7 @@ func TestEditorFinishSelectsDraftAndOpensMenu(t *testing.T) {
 	if cmd == nil || !m.showingDrafts {
 		t.Fatal("successful edit did not reload Drafts")
 	}
-	updated, _ = m.Update(cmd())
+	updated, _ = m.Update(runCmd(t, cmd))
 	m = updated.(Model)
 	if m.menu != "draft" || len(m.rows) != 1 || m.draftPaths[m.rows[m.mailCursor].Node] != path {
 		t.Fatalf("menu=%q cursor=%d paths=%v", m.menu, m.mailCursor, m.draftPaths)
@@ -102,8 +102,8 @@ func TestDraftSaveAndDiscardActions(t *testing.T) {
 	m, path := draftActionModel(t)
 	m, _ = pressModel(t, m, "space")
 	m, cmd := pressModel(t, m, "q")
-	if cmd != nil || m.menu != "" {
-		t.Fatal("save-as-draft did not simply close the menu")
+	if cmd == nil || m.menu != "" {
+		t.Fatal("save-as-draft did not close the menu and request a repaint")
 	}
 	if _, err := os.Stat(path); err != nil {
 		t.Fatal("save-as-draft removed the draft")
@@ -117,7 +117,7 @@ func TestDraftSaveAndDiscardActions(t *testing.T) {
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatalf("discard left draft in place: %v", err)
 	}
-	updated, _ := m.Update(cmd())
+	updated, _ := m.Update(runCmd(t, cmd))
 	m = updated.(Model)
 	if len(m.rows) != 0 {
 		t.Fatal("discarded draft still appears")
@@ -141,7 +141,7 @@ func TestSendDraftSuccess(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("send returned no command")
 	}
-	msg := cmd().(draftSendFinishedMsg)
+	msg := runCmdAs[draftSendFinishedMsg](t, cmd)
 	if msg.err != nil {
 		t.Fatal(msg.err)
 	}
@@ -223,7 +223,7 @@ func TestSendDraftFailureRetainsDraft(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("send returned no command")
 	}
-	msg := cmd().(draftSendFinishedMsg)
+	msg := runCmdAs[draftSendFinishedMsg](t, cmd)
 	if msg.err == nil {
 		t.Fatal("failed send returned no error")
 	}

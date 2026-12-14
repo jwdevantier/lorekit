@@ -65,6 +65,39 @@ func pressModel(t *testing.T, m Model, key string) (Model, tea.Cmd) {
 	return updated.(Model), cmd
 }
 
+// runCmd executes cmd and returns the message it produces, flattening batches.
+// Update batches a full-repaint request alongside real work whenever the frame
+// layout changes, so tests must not assume a single command.
+func runCmd(t *testing.T, cmd tea.Cmd) tea.Msg {
+	t.Helper()
+	if cmd == nil {
+		return nil
+	}
+	msg := cmd()
+	batch, ok := msg.(tea.BatchMsg)
+	if !ok {
+		return msg
+	}
+	for _, sub := range batch {
+		if m := runCmd(t, sub); m != nil {
+			return m
+		}
+	}
+	return nil
+}
+
+// runCmdAs runs cmd and asserts that the resulting message has type T.
+func runCmdAs[T any](t *testing.T, cmd tea.Cmd) T {
+	t.Helper()
+	msg := runCmd(t, cmd)
+	value, ok := msg.(T)
+	if !ok {
+		var zero T
+		t.Fatalf("command message = %T, want %T", msg, zero)
+	}
+	return value
+}
+
 func TestModelSidebarSortingCollapseAndView(t *testing.T) {
 	m := testModel(t)
 	if len(m.entries) != 4 || len(m.rows) != 2 || m.sortMode != SortLastReply {
@@ -132,6 +165,18 @@ func TestWhichKeyIsBottomDockedAndFullWidth(t *testing.T) {
 	menuIndex := strings.Index(content, "SPC- neolore root")
 	if statusIndex < 0 || statusIndex > menuIndex {
 		t.Fatal("status bar must remain above which-key")
+	}
+}
+
+func TestBottomPanelHeightChangesForceFullRepaint(t *testing.T) {
+	m := testModel(t)
+	m, cmd := pressModel(t, m, "space")
+	if cmd == nil {
+		t.Fatal("opening the bottom menu did not request a full repaint")
+	}
+	m, cmd = pressModel(t, m, "esc")
+	if cmd == nil {
+		t.Fatal("closing the bottom menu did not request a full repaint")
 	}
 }
 

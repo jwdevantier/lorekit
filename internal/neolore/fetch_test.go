@@ -35,7 +35,7 @@ func TestFetchActionRunsLuaIndexesAndReloads(t *testing.T) {
 	if cmd == nil || !m.loading {
 		t.Fatal("fetch did not start")
 	}
-	finished := cmd().(fetchFinishedMsg)
+	finished := runCmdAs[fetchFinishedMsg](t, cmd)
 	if finished.err != nil || finished.indexed != 1 {
 		t.Fatalf("finished=%#v", finished)
 	}

@@ -133,7 +133,7 @@ func TestSentFolderActivationAndRead(t *testing.T) {
 	if err != nil || len(paths) != 0 {
 		t.Fatalf("selecting Sent created drafts: %v, %v", paths, err)
 	}
-	updated, _ = m.Update(cmd())
+	updated, _ = m.Update(runCmd(t, cmd))
 	m = updated.(Model)
 	if len(m.rows) != 1 || firstSubject(m.roots[0]) != "delivered" {
 		t.Fatalf("Sent rows=%d roots=%v", len(m.rows), m.roots)
@@ -147,7 +147,7 @@ func TestSentFolderActivationAndRead(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("opening Sent message returned no reader command")
 	}
-	loaded := cmd().(messageLoadedMsg)
+	loaded := runCmdAs[messageLoadedMsg](t, cmd)
 	if loaded.err != nil {
 		t.Fatal(loaded.err)
 	}

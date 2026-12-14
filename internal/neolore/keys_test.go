@@ -52,7 +52,7 @@ return {profiles = {}}
 	if cmd == nil || m.menu != "" || !m.loading {
 		t.Fatalf("cmd=%v menu=%q loading=%v", cmd, m.menu, m.loading)
 	}
-	result := cmd().(whichKeyActionFinishedMsg)
+	result := runCmdAs[whichKeyActionFinishedMsg](t, cmd)
 	if result.err != nil || result.status != "b4 downloaded root" {
 		t.Fatalf("result = %#v", result)
 	}
@@ -80,7 +80,7 @@ return {profiles = {}}
 	if cmd == nil {
 		t.Fatal("custom draft action returned no command")
 	}
-	result := cmd().(whichKeyActionFinishedMsg)
+	result := runCmdAs[whichKeyActionFinishedMsg](t, cmd)
 	if result.err != nil {
 		t.Fatal(result.err)
 	}
@@ -105,7 +105,7 @@ return {profiles = {}}
 		t.Fatal("search action missing from which-key panel")
 	}
 	m, cmd := pressModel(t, m, "z")
-	if cmd != nil || !m.searchActive || m.menu != "" {
+	if cmd == nil || !m.searchActive || m.menu != "" {
 		t.Fatalf("cmd=%v active=%v menu=%q", cmd, m.searchActive, m.menu)
 	}
 }
@@ -126,7 +126,7 @@ return {profiles = {}}
 	if contents := drafts(t, m); len(contents) != 0 {
 		t.Fatal("overridden forward still created a draft")
 	}
-	updated, _ := m.Update(cmd())
+	updated, _ := m.Update(runCmd(t, cmd))
 	m = updated.(Model)
 	if !strings.Contains(m.status, "external command failed") {
 		t.Fatalf("status = %q", m.status)
@@ -152,7 +152,7 @@ return {profiles = {}}
 	if cmd == nil {
 		t.Fatal("ctrl+o binding did not run")
 	}
-	result := cmd().(whichKeyActionFinishedMsg)
+	result := runCmdAs[whichKeyActionFinishedMsg](t, cmd)
 	if result.err != nil || result.status != "opened" {
 		t.Fatalf("result = %#v", result)
 	}
@@ -166,7 +166,7 @@ return {profiles = {}}
 	if cmd == nil {
 		t.Fatal("b<spc>c binding did not run")
 	}
-	result = cmd().(whichKeyActionFinishedMsg)
+	result = runCmdAs[whichKeyActionFinishedMsg](t, cmd)
 	if result.err != nil || result.status != "special sequence" {
 		t.Fatalf("result = %#v", result)
 	}
@@ -182,7 +182,7 @@ return {profiles = {}}
 `)
 	m, _ = pressModel(t, m, "space")
 	m, cmd := pressModel(t, m, "x")
-	updated, _ := m.Update(cmd())
+	updated, _ := m.Update(runCmd(t, cmd))
 	m = updated.(Model)
 	if strings.ContainsAny(m.status, "\r\n") || !strings.Contains(m.status, "Could not find a git repository") {
 		t.Fatalf("status = %q", m.status)
@@ -202,7 +202,7 @@ return {profiles = {}}
 `)
 	m, _ = pressModel(t, m, "space")
 	m, cmd := pressModel(t, m, "x")
-	result := cmd().(whichKeyActionFinishedMsg)
+	result := runCmdAs[whichKeyActionFinishedMsg](t, cmd)
 	if result.err != nil || result.action != "sort-reverse" {
 		t.Fatalf("result = %#v", result)
 	}

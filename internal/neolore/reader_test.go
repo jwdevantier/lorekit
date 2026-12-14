@@ -103,7 +103,7 @@ func TestModelOpenReadAndCloseMessage(t *testing.T) {
 	if cmd == nil || !m.loading {
 		t.Fatal("message load did not start")
 	}
-	updated, _ := m.Update(cmd())
+	updated, _ := m.Update(runCmd(t, cmd))
 	m = updated.(Model)
 	if m.reader == nil {
 		t.Fatalf("reader did not open: %s", m.status)
